@@ -44,7 +44,7 @@ make run
 go run ./cmd/telemetry-scale -config config.example.yaml
 ```
 
-Useful Make targets: `make build`, `make test`, `make run`, `make docker`, `make compose-up`.
+Useful Make targets: `make build`, `make test`, `make test-race`, `make run`, `make docker`, `make compose-up`.
 
 Docker Compose (HTTP `:4318`, OTLP gRPC `:4317`, mounts `config.example.yaml`):
 

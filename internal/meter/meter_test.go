@@ -3,6 +3,7 @@ package meter
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -182,6 +183,20 @@ func TestLoadConfigRejectsBadRegex(t *testing.T) {
 	}
 	if _, err := LoadConfig(path); err == nil {
 		t.Fatal("expected regex compile error")
+	}
+}
+
+func TestReportNotesDescribeHistogramCounting(t *testing.T) {
+	report := New(DefaultConfig()).Snapshot()
+	found := false
+	for _, note := range report.Notes {
+		if strings.Contains(strings.ToLower(note), "histogram") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected histogram counting note, got %#v", report.Notes)
 	}
 }
 

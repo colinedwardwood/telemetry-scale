@@ -10,6 +10,10 @@ It does **not** compute a price or try to match an invoice. It produces the inpu
 - OTLP: same measures by signal
 - Source breakdown: node infra, Kubernetes control-plane, integrations, apps, and unclassified telemetry
 
+### Histogram counting
+
+Classic, native, and exponential histogram datapoints contribute their **bucket count** toward `samples` (minimum 1). Active series still count as one series per metric name + label set. This is a sizing approximation, not Grafana Cloud billable-series math.
+
 ## Run
 
 ```sh

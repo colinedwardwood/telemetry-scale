@@ -114,11 +114,12 @@ func (m *Meter) ObserveMetrics(points []SeriesPoint) {
 
 func (m *Meter) ObserveLogs(batch LogBatch) {
 	labels := normalizeLabels(batch.Labels)
-	bucket := m.bucketFor(labels)
-	facet := m.facetValue(labels)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	bucket := m.bucketFor(labels)
+	facet := m.facetValue(labels)
+
 	m.total.logs.Requests++
 	m.total.logs.Lines += batch.Lines
 	m.total.logs.Bytes += batch.Bytes
@@ -136,11 +137,12 @@ func (m *Meter) ObserveLogs(batch LogBatch) {
 
 func (m *Meter) ObserveTraces(batch TraceBatch) {
 	attrs := normalizeLabels(batch.Attrs)
-	bucket := m.bucketFor(attrs)
-	facet := m.facetValue(attrs)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	bucket := m.bucketFor(attrs)
+	facet := m.facetValue(attrs)
+
 	m.total.traces.Requests++
 	m.total.traces.Spans += batch.Spans
 	m.total.traces.Bytes += batch.Bytes

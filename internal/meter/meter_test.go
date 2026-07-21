@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -343,4 +344,39 @@ func TestReportProjectionMath(t *testing.T) {
 	if out.Logs.ProjectedGBMonth < wantGB*0.99 || out.Logs.ProjectedGBMonth > wantGB*1.01 {
 		t.Fatalf("projected_gb_month = %v, want ~%v", out.Logs.ProjectedGBMonth, wantGB)
 	}
+}
+
+func TestConcurrentFacetObserveRaceFree(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Facet.Enabled = true
+	cfg.Facet.Label = "namespace"
+	cfg.Facet.TopN = 50
+	m := New(cfg)
+
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			for j := 0; j < 200; j++ {
+				ns := "ns-" + string(rune('a'+((i+j)%8)))
+				m.ObserveLogs(LogBatch{
+					Labels: map[string]string{"namespace": ns, "job": "apps"},
+					Bytes:  10,
+					Lines:  1,
+				})
+				m.ObserveTraces(TraceBatch{
+					Attrs: map[string]string{"namespace": ns, "job": "apps"},
+					Bytes: 10,
+					Spans: 1,
+				})
+				m.ObserveMetrics([]SeriesPoint{{
+					Labels:  map[string]string{"namespace": ns, "job": "apps", "__name__": "up"},
+					Samples: 1,
+				}})
+				_ = m.Snapshot()
+			}
+		}(i)
+	}
+	wg.Wait()
 }

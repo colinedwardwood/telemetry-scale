@@ -1,11 +1,14 @@
 // Minimal Alloy pipeline for sizing → Cloud destination flip.
 // Instrumentation and scrape/receive stay fixed; only env destinations change.
 //
-// Run:
+// Run (sizing):
 //   set -a && . examples/alloy/env.sizing && set +a
 //   alloy run examples/alloy/sizing.alloy
 //
-// Go-live: source examples/alloy/env.grafana-cloud instead (add Cloud auth as usual).
+// Go-live:
+//   set -a && . examples/alloy/env.grafana-cloud && set +a
+//   alloy run examples/alloy/sizing.alloy
+// Auth is already wired from METRICS_* / LOKI_* / OTLP_* env vars.
 
 logging {
   level  = "info"
@@ -35,8 +38,10 @@ prometheus.remote_write "destination" {
   endpoint {
     url = env("METRICS_URL")
 
-    // For Grafana Cloud, set basic_auth from METRICS_USER / METRICS_TOKEN.
-    // Leave unset during sizing (telemetry-scale needs no auth).
+    basic_auth {
+      username = env("METRICS_USER")
+      password = env("METRICS_TOKEN")
+    }
   }
 }
 
@@ -57,6 +62,11 @@ loki.source.file "varlogs" {
 loki.write "destination" {
   endpoint {
     url = env("LOKI_URL")
+
+    basic_auth {
+      username = env("LOKI_USER")
+      password = env("LOKI_TOKEN")
+    }
   }
 }
 
@@ -78,8 +88,14 @@ otelcol.receiver.otlp "default" {
   }
 }
 
+otelcol.auth.basic "otlp" {
+  username = env("OTLP_INSTANCE_ID")
+  password = env("OTLP_TOKEN")
+}
+
 otelcol.exporter.otlphttp "destination" {
   client {
     endpoint = env("OTLP_URL")
+    auth     = otelcol.auth.basic.otlp.handler
   }
 }

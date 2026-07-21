@@ -25,6 +25,13 @@ alloy:
       value: https://otlp-gateway-<region>.grafana.net/otlp
     - name: OTLP_GRPC_ENDPOINT
       value: otlp-gateway-<region>.grafana.net:443
+    - name: OTLP_INSTANCE_ID
+      value: "<instance-id>"
+    - name: OTLP_TOKEN
+      valueFrom:
+        secretKeyRef:
+          name: grafana-cloud
+          key: otlp-token
     - name: INSTANCE_LABEL
       value: prod
     - name: LOG_PATH

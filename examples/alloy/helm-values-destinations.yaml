@@ -1,16 +1,29 @@
 # Alloy Helm: sizing destinations only.
 # Keep chart collection/config ConfigMaps stable; swap this fragment for go-live.
+# Empty auth env vars satisfy sizing.alloy basic_auth wiring (receiver has no auth).
 
 alloy:
   extraEnv:
     - name: METRICS_URL
       value: http://telemetry-scale:4318/api/prom/push
+    - name: METRICS_USER
+      value: ""
+    - name: METRICS_TOKEN
+      value: ""
     - name: LOKI_URL
       value: http://telemetry-scale:4318/loki/api/v1/push
+    - name: LOKI_USER
+      value: ""
+    - name: LOKI_TOKEN
+      value: ""
     - name: OTLP_URL
       value: http://telemetry-scale:4318/otlp
     - name: OTLP_GRPC_ENDPOINT
       value: telemetry-scale:4317
+    - name: OTLP_INSTANCE_ID
+      value: ""
+    - name: OTLP_TOKEN
+      value: ""
     - name: INSTANCE_LABEL
       value: sizing-k8s
     - name: LOG_PATH

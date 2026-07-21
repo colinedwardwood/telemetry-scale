@@ -1,4 +1,4 @@
-.PHONY: build test vet run docker compose-up compose-down clean
+.PHONY: build test test-race vet run docker compose-up compose-down clean
 
 BIN := bin/telemetry-scale
 CONFIG ?= config.example.yaml
@@ -9,6 +9,9 @@ build:
 
 test:
 	go test ./...
+
+test-race:
+	go test -race ./...
 
 vet:
 	go vet ./...

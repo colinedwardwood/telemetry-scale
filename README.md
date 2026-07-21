@@ -29,8 +29,12 @@ Classic, native, and exponential histogram datapoints contribute their **bucket 
 Local binary:
 
 ```sh
+make run
+# or
 go run ./cmd/telemetry-scale -config config.example.yaml
 ```
+
+Useful Make targets: `make build`, `make test`, `make run`, `make docker`, `make compose-up`.
 
 Docker Compose (HTTP `:4318`, OTLP gRPC `:4317`, mounts `config.example.yaml`):
 

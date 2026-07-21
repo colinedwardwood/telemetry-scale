@@ -1,0 +1,31 @@
+# Alloy Helm: Grafana Cloud destinations (go-live flip of helm-values-destinations.yaml).
+# Replace placeholders; wire tokens via existing Secret / ExternalSecrets patterns.
+
+alloy:
+  extraEnv:
+    - name: METRICS_URL
+      value: https://prometheus-<region>.grafana.net/api/prom/push
+    - name: METRICS_USER
+      value: "<prometheus-instance-id>"
+    - name: METRICS_TOKEN
+      valueFrom:
+        secretKeyRef:
+          name: grafana-cloud
+          key: metrics-token
+    - name: LOKI_URL
+      value: https://logs-prod-<region>.grafana.net/loki/api/v1/push
+    - name: LOKI_USER
+      value: "<loki-instance-id>"
+    - name: LOKI_TOKEN
+      valueFrom:
+        secretKeyRef:
+          name: grafana-cloud
+          key: logs-token
+    - name: OTLP_URL
+      value: https://otlp-gateway-<region>.grafana.net/otlp
+    - name: OTLP_GRPC_ENDPOINT
+      value: otlp-gateway-<region>.grafana.net:443
+    - name: INSTANCE_LABEL
+      value: prod
+    - name: LOG_PATH
+      value: /var/log/*.log

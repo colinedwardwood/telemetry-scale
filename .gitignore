@@ -1,0 +1,21 @@
+# Binaries
+/telemetry-scale
+/bin/
+*.exe
+*.test
+*.out
+
+# Go
+vendor/
+
+# IDE / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Local runtime
+*.log
+/tmp/
+config.local.yaml
+telemetry-scale-report.json

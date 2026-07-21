@@ -1,0 +1,78 @@
+# Telemetry Scale Receiver
+
+Telemetry Scale Receiver is a drop-in sizing destination for Grafana Alloy. It accepts Cloud-shaped telemetry write protocols, counts quote inputs, discards payloads, and reports how much telemetry a system generates before sending that telemetry to Grafana Cloud.
+
+It does **not** compute a price or try to match an invoice. It produces the inputs a customer or Grafana team can use for quoting:
+
+- Metrics: active series, samples/s, DPM projection
+- Logs: bytes received, projected GB/month
+- Traces: bytes received, projected GB/month
+- OTLP: same measures by signal
+- Source breakdown: node infra, Kubernetes control-plane, integrations, apps, and unclassified telemetry
+
+## Run
+
+```sh
+go run ./cmd/telemetry-scale -config config.example.yaml
+```
+
+The default HTTP listener is `:4318`. The default OTLP gRPC listener is `:4317`.
+
+## Point Alloy Here
+
+During sizing, set Alloy destinations to this receiver:
+
+```sh
+export METRICS_URL=http://telemetry-scale:4318/api/prom/push
+export LOKI_URL=http://telemetry-scale:4318/loki/api/v1/push
+export OTLP_URL=http://telemetry-scale:4318/otlp
+export OTLP_GRPC_ENDPOINT=telemetry-scale:4317
+```
+
+When ready to go live, keep the same instrumentation and Alloy pipelines, then change only those destination values to Grafana Cloud URLs and auth.
+
+See:
+
+- `examples/alloy/sizing.alloy`
+- `examples/alloy/env.sizing`
+- `examples/alloy/env.grafana-cloud`
+- `examples/alloy/helm-values-destinations.yaml`
+- `docs/runbook.md`
+
+## Endpoints
+
+| Signal | Endpoint |
+|---|---|
+| Prometheus remote_write | `POST /api/prom/push`, `POST /api/v1/write` |
+| Loki push | `POST /loki/api/v1/push` |
+| OTLP HTTP metrics | `POST /otlp/v1/metrics`, `POST /v1/metrics` |
+| OTLP HTTP logs | `POST /otlp/v1/logs`, `POST /v1/logs` |
+| OTLP HTTP traces | `POST /otlp/v1/traces`, `POST /v1/traces` |
+| OTLP gRPC | `:4317` standard metrics/logs/traces export services |
+| Report | `GET /report` |
+| Live metrics | `GET /metrics` |
+
+## Report
+
+```sh
+curl http://localhost:4318/report
+```
+
+The report includes capture duration, totals, source buckets, optional top-N facet, and monthly projections. Monthly projections assume the capture window is representative.
+
+## Source Buckets
+
+Source buckets are exclusive and evaluated in order. Defaults are in `config.example.yaml`:
+
+- `node_infra`
+- `k8s_control`
+- `integrations`
+- `apps`
+- `unclassified`
+
+Use YAML overrides to tune label matchers for the customer's estate.
+
+## Privacy
+
+Payloads are decoded to count sizes, series, spans, lines, and labels, then discarded. The app is not a telemetry datastore.
+

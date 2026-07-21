@@ -1,0 +1,17 @@
+# Fragment showing the intended pattern for Alloy Helm deployments:
+# keep collection/instrumentation stable and swap only destination values.
+
+alloy:
+  extraEnv:
+    - name: METRICS_URL
+      value: http://telemetry-scale:4318/api/prom/push
+    - name: LOKI_URL
+      value: http://telemetry-scale:4318/loki/api/v1/push
+    - name: OTLP_URL
+      value: http://telemetry-scale:4318/otlp
+    - name: OTLP_GRPC_ENDPOINT
+      value: telemetry-scale:4317
+
+# For go-live, change the values above to Grafana Cloud URLs and configure auth
+# secrets in the normal Alloy/Grafana Cloud way.
+

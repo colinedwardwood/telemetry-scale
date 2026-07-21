@@ -1,0 +1,46 @@
+listen: ":4318"
+grpc_listen: ":4317"
+active_series_window: 20m
+enable_ha_dedup: true
+
+facet:
+  enabled: true
+  label: namespace
+  top_n: 50
+  deny:
+    - pod
+    - pod_name
+    - instance
+    - container_id
+
+buckets:
+  - name: node_infra
+    matchers:
+      - label: job
+        regex: "^(node-exporter|node|cadvisor)$"
+      - label: __name__
+        regex: "^node_"
+  - name: k8s_control
+    matchers:
+      - label: job
+        regex: "^kube-.*"
+      - label: namespace
+        regex: "^(kube-system|monitoring)$"
+      - label: k8s.namespace.name
+        regex: "^(kube-system|monitoring)$"
+  - name: integrations
+    matchers:
+      - label: job
+        regex: "^integrations/.*"
+  - name: apps
+    matchers:
+      - label: service
+        exists: true
+      - label: service_name
+        exists: true
+      - label: service.name
+        exists: true
+      - label: app
+        exists: true
+  - name: unclassified
+

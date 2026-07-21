@@ -1,0 +1,32 @@
+// Point these at telemetry-scale during sizing, then at Grafana Cloud for go-live.
+// The instrumentation and pipelines do not change.
+
+prometheus.remote_write "destination" {
+  endpoint {
+    url = env("METRICS_URL")
+  }
+}
+
+loki.write "destination" {
+  endpoint {
+    url = env("LOKI_URL")
+  }
+}
+
+otelcol.exporter.otlphttp "destination" {
+  client {
+    endpoint = env("OTLP_URL")
+  }
+}
+
+// Example:
+// Sizing:
+//   METRICS_URL=http://telemetry-scale:4318/api/prom/push
+//   LOKI_URL=http://telemetry-scale:4318/loki/api/v1/push
+//   OTLP_URL=http://telemetry-scale:4318/otlp
+//
+// Go-live:
+//   METRICS_URL=https://prometheus-<region>.grafana.net/api/prom/push
+//   LOKI_URL=https://logs-prod-<region>.grafana.net/loki/api/v1/push
+//   OTLP_URL=https://otlp-gateway-<region>.grafana.net/otlp
+

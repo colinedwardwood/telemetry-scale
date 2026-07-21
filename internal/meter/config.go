@@ -1,0 +1,127 @@
+package meter
+
+import (
+	"fmt"
+	"os"
+	"regexp"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+type Config struct {
+	Listen             string         `yaml:"listen"`
+	GRPCListen         string         `yaml:"grpc_listen"`
+	ActiveSeriesWindow time.Duration  `yaml:"active_series_window"`
+	EnableHADedup      bool           `yaml:"enable_ha_dedup"`
+	Facet              FacetConfig    `yaml:"facet"`
+	Buckets            []BucketConfig `yaml:"buckets"`
+}
+
+type FacetConfig struct {
+	Enabled bool     `yaml:"enabled"`
+	Label   string   `yaml:"label"`
+	TopN    int      `yaml:"top_n"`
+	Deny    []string `yaml:"deny"`
+}
+
+type BucketConfig struct {
+	Name     string         `yaml:"name"`
+	Matchers []LabelMatcher `yaml:"matchers"`
+}
+
+type LabelMatcher struct {
+	Label  string `yaml:"label"`
+	Regex  string `yaml:"regex"`
+	Exists bool   `yaml:"exists"`
+
+	re *regexp.Regexp
+}
+
+func DefaultConfig() Config {
+	return Config{
+		Listen:             ":4318",
+		GRPCListen:         ":4317",
+		ActiveSeriesWindow: 20 * time.Minute,
+		EnableHADedup:      true,
+		Facet:              FacetConfig{Enabled: false, Label: "namespace", TopN: 50, Deny: []string{"pod", "pod_name", "instance", "container_id"}},
+		Buckets: []BucketConfig{
+			{Name: "node_infra", Matchers: []LabelMatcher{
+				{Label: "job", Regex: "^(node-exporter|node|cadvisor)$"},
+				{Label: "__name__", Regex: "^node_"},
+			}},
+			{Name: "k8s_control", Matchers: []LabelMatcher{
+				{Label: "job", Regex: "^kube-.*"},
+				{Label: "namespace", Regex: "^(kube-system|monitoring)$"},
+				{Label: "k8s.namespace.name", Regex: "^(kube-system|monitoring)$"},
+			}},
+			{Name: "integrations", Matchers: []LabelMatcher{
+				{Label: "job", Regex: "^integrations/.*"},
+			}},
+			{Name: "apps", Matchers: []LabelMatcher{
+				{Label: "service", Exists: true},
+				{Label: "service_name", Exists: true},
+				{Label: "service.name", Exists: true},
+				{Label: "app", Exists: true},
+			}},
+			{Name: "unclassified"},
+		},
+	}
+}
+
+func LoadConfig(path string) (Config, error) {
+	cfg := DefaultConfig()
+	if path == "" {
+		return compileConfig(cfg)
+	}
+
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return Config{}, err
+	}
+	if err := yaml.Unmarshal(b, &cfg); err != nil {
+		return Config{}, err
+	}
+	return compileConfig(cfg)
+}
+
+func compileConfig(cfg Config) (Config, error) {
+	if cfg.Listen == "" {
+		cfg.Listen = ":4318"
+	}
+	if cfg.GRPCListen == "" {
+		cfg.GRPCListen = ":4317"
+	}
+	if cfg.ActiveSeriesWindow == 0 {
+		cfg.ActiveSeriesWindow = 20 * time.Minute
+	}
+	if cfg.Facet.TopN <= 0 {
+		cfg.Facet.TopN = 50
+	}
+	if len(cfg.Buckets) == 0 {
+		cfg.Buckets = DefaultConfig().Buckets
+	}
+
+	names := map[string]struct{}{}
+	for bi := range cfg.Buckets {
+		if cfg.Buckets[bi].Name == "" {
+			return Config{}, fmt.Errorf("bucket %d has empty name", bi)
+		}
+		if _, ok := names[cfg.Buckets[bi].Name]; ok {
+			return Config{}, fmt.Errorf("duplicate bucket %q", cfg.Buckets[bi].Name)
+		}
+		names[cfg.Buckets[bi].Name] = struct{}{}
+		for mi := range cfg.Buckets[bi].Matchers {
+			m := &cfg.Buckets[bi].Matchers[mi]
+			if m.Regex != "" {
+				re, err := regexp.Compile(m.Regex)
+				if err != nil {
+					return Config{}, fmt.Errorf("bucket %q matcher %q: %w", cfg.Buckets[bi].Name, m.Label, err)
+				}
+				m.re = re
+			}
+		}
+	}
+
+	return cfg, nil
+}

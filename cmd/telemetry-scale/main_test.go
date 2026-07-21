@@ -10,8 +10,11 @@ import (
 )
 
 func TestFetchReport(t *testing.T) {
-	s := server.New(meter.New(meter.DefaultConfig()))
-	ts := httptest.NewServer(s.Handler())
+	m, err := meter.New(meter.DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(server.New(m).Handler())
 	t.Cleanup(ts.Close)
 
 	body, err := fetchReport(ts.URL)

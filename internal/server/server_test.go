@@ -24,8 +24,17 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 )
 
+func mustMeter(t *testing.T) *meter.Meter {
+	t.Helper()
+	m, err := meter.New(meter.DefaultConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
 func TestRejectOversizedBody(t *testing.T) {
-	m := meter.New(meter.DefaultConfig())
+	m := mustMeter(t)
 	s := NewWithLimits(m, 64)
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(ts.Close)
@@ -42,7 +51,7 @@ func TestRejectOversizedBody(t *testing.T) {
 }
 
 func TestRejectGzipBombPastLimit(t *testing.T) {
-	m := meter.New(meter.DefaultConfig())
+	m := mustMeter(t)
 	s := NewWithLimits(m, 256)
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(ts.Close)
@@ -77,7 +86,7 @@ func TestRejectGzipBombPastLimit(t *testing.T) {
 }
 
 func TestRejectSnappyDecodedPastLimit(t *testing.T) {
-	m := meter.New(meter.DefaultConfig())
+	m := mustMeter(t)
 	s := NewWithLimits(m, 64)
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(ts.Close)
@@ -96,7 +105,7 @@ func TestRejectSnappyDecodedPastLimit(t *testing.T) {
 }
 
 func TestRejectMalformedRemoteWrite(t *testing.T) {
-	s := New(meter.New(meter.DefaultConfig()))
+	s := New(mustMeter(t))
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(ts.Close)
 
@@ -149,7 +158,7 @@ func TestOTLPPromSeriesIdentity(t *testing.T) {
 }
 
 func TestReadyAndReport(t *testing.T) {
-	s := New(meter.New(meter.DefaultConfig()))
+	s := New(mustMeter(t))
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(ts.Close)
 
@@ -180,7 +189,7 @@ func TestReadyAndReport(t *testing.T) {
 }
 
 func TestRemoteWriteV2(t *testing.T) {
-	m := meter.New(meter.DefaultConfig())
+	m := mustMeter(t)
 	s := New(m)
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(ts.Close)
@@ -221,7 +230,7 @@ func TestRemoteWriteV2(t *testing.T) {
 }
 
 func TestOTLPJSONMetricsLogsTraces(t *testing.T) {
-	m := meter.New(meter.DefaultConfig())
+	m := mustMeter(t)
 	s := New(m)
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(ts.Close)
@@ -268,7 +277,7 @@ func TestOTLPJSONMetricsLogsTraces(t *testing.T) {
 }
 
 func TestRemoteWriteV1(t *testing.T) {
-	m := meter.New(meter.DefaultConfig())
+	m := mustMeter(t)
 	s := New(m)
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(ts.Close)
@@ -306,7 +315,7 @@ func TestRemoteWriteV1(t *testing.T) {
 }
 
 func TestLokiJSONPush(t *testing.T) {
-	m := meter.New(meter.DefaultConfig())
+	m := mustMeter(t)
 	s := New(m)
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(ts.Close)
@@ -331,7 +340,7 @@ func TestLokiJSONPush(t *testing.T) {
 }
 
 func TestLokiProtobufPush(t *testing.T) {
-	m := meter.New(meter.DefaultConfig())
+	m := mustMeter(t)
 	s := New(m)
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(ts.Close)
@@ -354,7 +363,7 @@ func TestLokiProtobufPush(t *testing.T) {
 }
 
 func TestOTLPMetricsLogsTraces(t *testing.T) {
-	m := meter.New(meter.DefaultConfig())
+	m := mustMeter(t)
 	s := New(m)
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(ts.Close)
@@ -419,7 +428,7 @@ func TestOTLPMetricsLogsTraces(t *testing.T) {
 }
 
 func TestGzipLokiJSON(t *testing.T) {
-	m := meter.New(meter.DefaultConfig())
+	m := mustMeter(t)
 	s := New(m)
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(ts.Close)
@@ -450,7 +459,7 @@ func TestGzipLokiJSON(t *testing.T) {
 }
 
 func TestMethodNotAllowed(t *testing.T) {
-	s := New(meter.New(meter.DefaultConfig()))
+	s := New(mustMeter(t))
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(ts.Close)
 

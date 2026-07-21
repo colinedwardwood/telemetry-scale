@@ -68,7 +68,11 @@ func runServe(args []string) int {
 		"buckets", cfg.BucketNames(),
 	)
 
-	m := meter.New(cfg)
+	m, err := meter.New(cfg)
+	if err != nil {
+		slog.Error("invalid config", "err", err)
+		return 1
+	}
 	s := server.NewWithLimits(m, cfg.MaxBodyBytes)
 	httpServer := &http.Server{
 		Addr:              cfg.Listen,

@@ -49,8 +49,11 @@ type TraceBatch struct {
 	Bytes int64
 }
 
-func New(cfg Config) *Meter {
-	cfg, _ = compileConfig(cfg)
+func New(cfg Config) (*Meter, error) {
+	cfg, err := compileConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
 	byBucket := make(map[string]*counters, len(cfg.Buckets))
 	for _, b := range cfg.Buckets {
 		byBucket[b.Name] = &counters{}
@@ -64,7 +67,7 @@ func New(cfg Config) *Meter {
 		byBucket:       byBucket,
 		byFacet:        map[string]*counters{},
 		haLeaders:      map[string]string{},
-	}
+	}, nil
 }
 
 func (m *Meter) ObserveMetrics(points []SeriesPoint) {

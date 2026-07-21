@@ -148,8 +148,8 @@ func (s *Server) handleLokiPush(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleOTLPMetrics(w http.ResponseWriter, r *http.Request) {
-	var req pmetricotlp.ExportRequest
-	if err := decodeOTLPRequest(r, &req); err != nil {
+	req := pmetricotlp.NewExportRequest()
+	if err := decodeOTLPRequest(r, req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -158,8 +158,8 @@ func (s *Server) handleOTLPMetrics(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleOTLPLogs(w http.ResponseWriter, r *http.Request) {
-	var req plogotlp.ExportRequest
-	if err := decodeOTLPRequest(r, &req); err != nil {
+	req := plogotlp.NewExportRequest()
+	if err := decodeOTLPRequest(r, req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -170,8 +170,8 @@ func (s *Server) handleOTLPLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleOTLPTraces(w http.ResponseWriter, r *http.Request) {
-	var req ptraceotlp.ExportRequest
-	if err := decodeOTLPRequest(r, &req); err != nil {
+	req := ptraceotlp.NewExportRequest()
+	if err := decodeOTLPRequest(r, req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}

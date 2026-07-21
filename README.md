@@ -30,6 +30,13 @@ Classic, native, and exponential histogram datapoints contribute their **bucket 
 go run ./cmd/telemetry-scale -config config.example.yaml
 ```
 
+Fetch a report from a running receiver:
+
+```sh
+go run ./cmd/telemetry-scale report --url http://127.0.0.1:4318
+go run ./cmd/telemetry-scale report --url http://127.0.0.1:4318 --out telemetry-scale-report.json
+```
+
 The default HTTP listener is `:4318`. The default OTLP gRPC listener is `:4317`.
 
 ## Point Alloy Here

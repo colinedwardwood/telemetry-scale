@@ -66,6 +66,9 @@ func runServe(args []string) int {
 		"facet_label", cfg.Facet.Label,
 		"facet_top_n", cfg.Facet.TopN,
 		"buckets", cfg.BucketNames(),
+		"checkpoint_enabled", cfg.Checkpoint.Enabled,
+		"checkpoint_interval", cfg.Checkpoint.Interval.String(),
+		"checkpoint_path", cfg.Checkpoint.Path,
 	)
 
 	m, err := meter.New(cfg)
@@ -83,6 +86,16 @@ func runServe(args []string) int {
 		IdleTimeout:       120 * time.Second,
 	}
 	grpcServer := s.GRPCServer()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if cfg.Checkpoint.Enabled {
+		interval := cfg.Checkpoint.Interval
+		if interval <= 0 {
+			interval = 5 * time.Minute
+		}
+		go runCheckpoints(ctx, m, cfg.Checkpoint.Path, interval)
+	}
 
 	errs := make(chan error, 1)
 	go func() {
@@ -107,14 +120,40 @@ func runServe(args []string) int {
 		}
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := server.Shutdown(ctx, httpServer); err != nil {
+	cancel()
+	if cfg.Checkpoint.Enabled {
+		if err := meter.WriteReportFile(cfg.Checkpoint.Path, m.Snapshot()); err != nil {
+			slog.Error("final checkpoint", "err", err)
+		} else {
+			slog.Info("final checkpoint written", "path", cfg.Checkpoint.Path)
+		}
+	}
+
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer shutdownCancel()
+	if err := server.Shutdown(shutdownCtx, httpServer); err != nil {
 		slog.Error("shutdown", "err", err)
 		return 1
 	}
 	grpcServer.GracefulStop()
 	return 0
+}
+
+func runCheckpoints(ctx context.Context, m *meter.Meter, path string, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := meter.WriteReportFile(path, m.Snapshot()); err != nil {
+				slog.Error("checkpoint", "path", path, "err", err)
+				continue
+			}
+			slog.Info("checkpoint written", "path", path)
+		}
+	}
 }
 
 func runReport(args []string) int {

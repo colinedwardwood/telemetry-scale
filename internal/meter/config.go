@@ -12,13 +12,20 @@ import (
 )
 
 type Config struct {
-	Listen             string         `yaml:"listen"`
-	GRPCListen         string         `yaml:"grpc_listen"`
-	ActiveSeriesWindow time.Duration  `yaml:"active_series_window"`
-	EnableHADedup      bool           `yaml:"enable_ha_dedup"`
-	MaxBodyBytes       int64          `yaml:"max_body_bytes"`
-	Facet              FacetConfig    `yaml:"facet"`
-	Buckets            []BucketConfig `yaml:"buckets"`
+	Listen             string           `yaml:"listen"`
+	GRPCListen         string           `yaml:"grpc_listen"`
+	ActiveSeriesWindow time.Duration    `yaml:"active_series_window"`
+	EnableHADedup      bool             `yaml:"enable_ha_dedup"`
+	MaxBodyBytes       int64            `yaml:"max_body_bytes"`
+	Checkpoint         CheckpointConfig `yaml:"checkpoint"`
+	Facet              FacetConfig      `yaml:"facet"`
+	Buckets            []BucketConfig   `yaml:"buckets"`
+}
+
+type CheckpointConfig struct {
+	Enabled  bool          `yaml:"enabled"`
+	Interval time.Duration `yaml:"interval"`
+	Path     string        `yaml:"path"`
 }
 
 type FacetConfig struct {
@@ -146,6 +153,9 @@ func compileConfig(cfg Config) (Config, error) {
 	if err := validateFacet(cfg.Facet); err != nil {
 		return Config{}, err
 	}
+	if err := validateCheckpoint(cfg.Checkpoint); err != nil {
+		return Config{}, err
+	}
 
 	names := map[string]struct{}{}
 	for bi := range cfg.Buckets {
@@ -196,6 +206,19 @@ func validateFacet(f FacetConfig) error {
 		if strings.EqualFold(denied, label) {
 			return fmt.Errorf("facet.label %q is on the deny list (high-cardinality)", label)
 		}
+	}
+	return nil
+}
+
+func validateCheckpoint(c CheckpointConfig) error {
+	if !c.Enabled {
+		return nil
+	}
+	if strings.TrimSpace(c.Path) == "" {
+		return fmt.Errorf("checkpoint.enabled is true but checkpoint.path is empty")
+	}
+	if c.Interval < 0 {
+		return fmt.Errorf("checkpoint.interval must be >= 0, got %s", c.Interval)
 	}
 	return nil
 }

@@ -327,6 +327,34 @@ func TestNewSurfacesCompileError(t *testing.T) {
 	}
 }
 
+func TestWriteReportFileAtomic(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "report.json")
+	m := mustNew(t, DefaultConfig())
+	m.ObserveLogs(LogBatch{Labels: map[string]string{"job": "apps"}, Bytes: 12, Lines: 1})
+	if err := WriteReportFile(path, m.Snapshot()); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"confidence"`) {
+		t.Fatalf("expected report JSON, got %s", b)
+	}
+}
+
+func TestLoadConfigRejectsCheckpointWithoutPath(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "cp.yaml")
+	if err := os.WriteFile(path, []byte("checkpoint:\n  enabled: true\n  interval: 1m\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadConfig(path); err == nil {
+		t.Fatal("expected checkpoint.path required error")
+	}
+}
+
 func TestCaptureConfidenceLevels(t *testing.T) {
 	cases := []struct {
 		d    time.Duration

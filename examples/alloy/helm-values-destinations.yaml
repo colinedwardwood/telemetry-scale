@@ -1,5 +1,5 @@
-# Fragment showing the intended pattern for Alloy Helm deployments:
-# keep collection/instrumentation stable and swap only destination values.
+# Alloy Helm: sizing destinations only.
+# Keep chart collection/config ConfigMaps stable; swap this fragment for go-live.
 
 alloy:
   extraEnv:
@@ -11,7 +11,10 @@ alloy:
       value: http://telemetry-scale:4318/otlp
     - name: OTLP_GRPC_ENDPOINT
       value: telemetry-scale:4317
+    - name: INSTANCE_LABEL
+      value: sizing-k8s
+    - name: LOG_PATH
+      value: /var/log/*.log
 
-# For go-live, change the values above to Grafana Cloud URLs and configure auth
-# secrets in the normal Alloy/Grafana Cloud way.
-
+# Mount examples/alloy/sizing.alloy (or your equivalent) as Alloy config.
+# Do not change scrape/receive blocks when flipping to Cloud — only these envs.

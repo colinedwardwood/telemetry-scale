@@ -72,10 +72,12 @@ When ready to go live, keep the same instrumentation and Alloy pipelines, then c
 
 See:
 
+- `examples/alloy/README.md` — env map, binary vs Helm flip
 - `examples/alloy/sizing.alloy`
 - `examples/alloy/env.sizing`
 - `examples/alloy/env.grafana-cloud`
 - `examples/alloy/helm-values-destinations.yaml`
+- `examples/alloy/helm-values-grafana-cloud.yaml`
 - `docs/runbook.md`
 
 ## Endpoints

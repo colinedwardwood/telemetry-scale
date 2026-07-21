@@ -10,11 +10,17 @@ Run locally:
 go run ./cmd/telemetry-scale -config config.example.yaml
 ```
 
-Or run the container:
+Or run with Docker Compose:
+
+```sh
+docker compose up --build -d
+```
+
+Or run the container directly:
 
 ```sh
 docker build -t telemetry-scale .
-docker run --rm -p 4318:4318 -p 4317:4317 telemetry-scale
+docker run --rm -p 4318:4318 -p 4317:4317 -v "$(pwd)/config.example.yaml:/config.yaml:ro" telemetry-scale -config /config.yaml
 ```
 
 ## 2. Point Alloy at the Receiver

@@ -26,8 +26,26 @@ Classic, native, and exponential histogram datapoints contribute their **bucket 
 
 ## Run
 
+Local binary:
+
 ```sh
 go run ./cmd/telemetry-scale -config config.example.yaml
+```
+
+Docker Compose (HTTP `:4318`, OTLP gRPC `:4317`, mounts `config.example.yaml`):
+
+```sh
+docker compose up --build -d
+curl -s http://127.0.0.1:4318/report | head
+docker compose down
+```
+
+If those ports are already in use, override host mappings: `HTTP_PORT=14318 GRPC_PORT=14317 docker compose up --build -d`.
+
+Multi-arch image build:
+
+```sh
+docker buildx build --platform linux/amd64,linux/arm64 -t telemetry-scale .
 ```
 
 Fetch a report from a running receiver:

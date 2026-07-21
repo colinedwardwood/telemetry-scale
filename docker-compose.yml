@@ -1,0 +1,11 @@
+services:
+  telemetry-scale:
+    build: .
+    image: telemetry-scale:local
+    ports:
+      - "${HTTP_PORT:-4318}:4318"
+      - "${GRPC_PORT:-4317}:4317"
+    volumes:
+      - ./config.example.yaml:/config.yaml:ro
+    command: ["-config", "/config.yaml"]
+    restart: unless-stopped

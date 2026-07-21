@@ -84,10 +84,10 @@ func TestRemoteWriteV1(t *testing.T) {
 		t.Fatalf("status = %d body = %s", resp.StatusCode, b)
 	}
 	report := m.Snapshot()
-	if report.Totals.ActiveSeries != 1 || report.Totals.Samples != 1 {
-		t.Fatalf("unexpected metrics totals: series=%d samples=%d", report.Totals.ActiveSeries, report.Totals.Samples)
+	if report.Totals.Metrics.ActiveSeries != 1 || report.Totals.Metrics.Samples != 1 {
+		t.Fatalf("unexpected metrics totals: series=%d samples=%d", report.Totals.Metrics.ActiveSeries, report.Totals.Metrics.Samples)
 	}
-	if report.BySource["node_infra"].Samples != 1 {
+	if report.BySource["node_infra"].Metrics.Samples != 1 {
 		t.Fatalf("expected node_infra sample, got %#v", report.BySource)
 	}
 }
@@ -109,11 +109,11 @@ func TestLokiJSONPush(t *testing.T) {
 		t.Fatalf("status = %d body = %s", resp.StatusCode, b)
 	}
 	report := m.Snapshot()
-	if report.Totals.Lines != 1 {
-		t.Fatalf("lines = %d, want 1", report.Totals.Lines)
+	if report.Totals.Logs.Lines != 1 {
+		t.Fatalf("lines = %d, want 1", report.Totals.Logs.Lines)
 	}
-	if report.Totals.Bytes != int64(len("hello world")) {
-		t.Fatalf("bytes = %d, want %d", report.Totals.Bytes, len("hello world"))
+	if report.Totals.Logs.Bytes != int64(len("hello world")) {
+		t.Fatalf("bytes = %d, want %d", report.Totals.Logs.Bytes, len("hello world"))
 	}
 }
 
@@ -135,7 +135,7 @@ func TestLokiProtobufPush(t *testing.T) {
 		t.Fatalf("status = %d body = %s", resp.StatusCode, b)
 	}
 	report := m.Snapshot()
-	if report.BySource["integrations"].Lines != 1 {
+	if report.BySource["integrations"].Logs.Lines != 1 {
 		t.Fatalf("expected integrations line, got %#v", report.BySource)
 	}
 }
@@ -190,17 +190,18 @@ func TestOTLPMetricsLogsTraces(t *testing.T) {
 	postProto(t, ts.URL+"/otlp/v1/traces", tracesBody)
 
 	report := m.Snapshot()
-	if report.Totals.ActiveSeries < 1 {
-		t.Fatalf("expected metrics series, got %d", report.Totals.ActiveSeries)
+	if report.Totals.Metrics.ActiveSeries < 1 {
+		t.Fatalf("expected metrics series, got %d", report.Totals.Metrics.ActiveSeries)
 	}
-	if report.Totals.Lines < 1 {
-		t.Fatalf("expected log lines, got %d", report.Totals.Lines)
+	if report.Totals.Logs.Lines < 1 {
+		t.Fatalf("expected log lines, got %d", report.Totals.Logs.Lines)
 	}
-	if report.Totals.Spans < 1 {
-		t.Fatalf("expected spans, got %d", report.Totals.Spans)
+	if report.Totals.Traces.Spans < 1 {
+		t.Fatalf("expected spans, got %d", report.Totals.Traces.Spans)
 	}
-	if report.BySource["apps"].ActiveSeries < 1 && report.BySource["apps"].Lines < 1 && report.BySource["apps"].Spans < 1 {
-		t.Fatalf("expected apps attribution, got %#v", report.BySource["apps"])
+	apps := report.BySource["apps"]
+	if apps.Metrics.ActiveSeries < 1 && apps.Logs.Lines < 1 && apps.Traces.Spans < 1 {
+		t.Fatalf("expected apps attribution, got %#v", apps)
 	}
 }
 
@@ -230,7 +231,7 @@ func TestGzipLokiJSON(t *testing.T) {
 		b, _ := io.ReadAll(resp.Body)
 		t.Fatalf("status = %d body = %s", resp.StatusCode, b)
 	}
-	if m.Snapshot().Totals.Lines != 1 {
+	if m.Snapshot().Totals.Logs.Lines != 1 {
 		t.Fatal("expected one gzipped log line")
 	}
 }

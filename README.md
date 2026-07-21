@@ -58,7 +58,24 @@ See:
 curl http://localhost:4318/report
 ```
 
-The report includes capture duration, totals, source buckets, optional top-N facet, and monthly projections. Monthly projections assume the capture window is representative.
+The report includes capture duration, totals split by signal, source buckets, optional top-N facet, and monthly projections.
+
+Example shape:
+
+```json
+{
+  "totals": {
+    "metrics": { "active_series": 125000, "samples": 180000000, "projected_dpm": 124680 },
+    "logs": { "lines": 5000000, "bytes": 6000000000, "projected_gb_month": 180.1 },
+    "traces": { "spans": 2000000, "bytes": 2500000000, "projected_gb_month": 74.2 }
+  },
+  "by_source": {
+    "apps": { "metrics": { "...": "..." }, "logs": { "...": "..." }, "traces": { "...": "..." } }
+  }
+}
+```
+
+Monthly projections assume the capture window is representative.
 
 ## Source Buckets
 

@@ -22,7 +22,7 @@ This approximates what a Prometheus backend would store so active-series estimat
 
 ### Histogram counting
 
-Classic, native, and exponential histogram datapoints contribute their **bucket count** toward `samples` (minimum 1). Active series still count as one series per metric name + label set. This is a sizing approximation, not Grafana Cloud billable-series math.
+Classic, native, and exponential histogram datapoints contribute their **bucket count** toward `samples` (minimum 1). Active series still count as one series per metric name + label set. Prometheus remote_write uses the same rule for native histogram bucket slots; **exemplars are not counted** as samples. This is a sizing approximation, not Grafana Cloud billable-series math.
 
 ## Security / threat model
 

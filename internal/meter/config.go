@@ -14,6 +14,7 @@ type Config struct {
 	GRPCListen         string         `yaml:"grpc_listen"`
 	ActiveSeriesWindow time.Duration  `yaml:"active_series_window"`
 	EnableHADedup      bool           `yaml:"enable_ha_dedup"`
+	MaxBodyBytes       int64          `yaml:"max_body_bytes"`
 	Facet              FacetConfig    `yaml:"facet"`
 	Buckets            []BucketConfig `yaml:"buckets"`
 }
@@ -44,6 +45,7 @@ func DefaultConfig() Config {
 		GRPCListen:         ":4317",
 		ActiveSeriesWindow: 20 * time.Minute,
 		EnableHADedup:      true,
+		MaxBodyBytes:       16 << 20, // 16 MiB
 		Facet:              FacetConfig{Enabled: false, Label: "namespace", TopN: 50, Deny: []string{"pod", "pod_name", "instance", "container_id"}},
 		Buckets: []BucketConfig{
 			{Name: "node_infra", Matchers: []LabelMatcher{
@@ -94,6 +96,9 @@ func compileConfig(cfg Config) (Config, error) {
 	}
 	if cfg.ActiveSeriesWindow == 0 {
 		cfg.ActiveSeriesWindow = 20 * time.Minute
+	}
+	if cfg.MaxBodyBytes <= 0 {
+		cfg.MaxBodyBytes = 16 << 20
 	}
 	if cfg.Facet.TopN <= 0 {
 		cfg.Facet.TopN = 50

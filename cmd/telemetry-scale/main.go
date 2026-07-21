@@ -27,7 +27,7 @@ func main() {
 	}
 
 	m := meter.New(cfg)
-	s := server.New(m)
+	s := server.NewWithLimits(m, cfg.MaxBodyBytes)
 	httpServer := &http.Server{
 		Addr:              cfg.Listen,
 		Handler:           s.Handler(),

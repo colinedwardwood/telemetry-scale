@@ -24,6 +24,42 @@ import (
 	"google.golang.org/protobuf/encoding/protowire"
 )
 
+func TestRejectOversizedBody(t *testing.T) {
+	m := meter.New(meter.DefaultConfig())
+	s := NewWithLimits(m, 64)
+	ts := httptest.NewServer(s.Handler())
+	t.Cleanup(ts.Close)
+
+	resp, err := http.Post(ts.URL+"/loki/api/v1/push", "application/json", strings.NewReader(strings.Repeat("x", 1024)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusRequestEntityTooLarge {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("status = %d body = %s", resp.StatusCode, b)
+	}
+}
+
+func TestRejectMalformedRemoteWrite(t *testing.T) {
+	s := New(meter.New(meter.DefaultConfig()))
+	ts := httptest.NewServer(s.Handler())
+	t.Cleanup(ts.Close)
+
+	resp, err := http.Post(ts.URL+"/api/prom/push", "application/x-protobuf", strings.NewReader("not-snappy"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	if !strings.Contains(string(b), "snappy") {
+		t.Fatalf("expected snappy guidance, got %q", b)
+	}
+}
+
 func TestReadyAndReport(t *testing.T) {
 	s := New(meter.New(meter.DefaultConfig()))
 	ts := httptest.NewServer(s.Handler())

@@ -4,6 +4,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -26,12 +27,20 @@ import (
 )
 
 type Server struct {
-	meter *meter.Meter
-	mux   *http.ServeMux
+	meter        *meter.Meter
+	mux          *http.ServeMux
+	maxBodyBytes int64
 }
 
 func New(m *meter.Meter) *Server {
-	s := &Server{meter: m, mux: http.NewServeMux()}
+	return NewWithLimits(m, 16<<20)
+}
+
+func NewWithLimits(m *meter.Meter, maxBodyBytes int64) *Server {
+	if maxBodyBytes <= 0 {
+		maxBodyBytes = 16 << 20
+	}
+	s := &Server{meter: m, mux: http.NewServeMux(), maxBodyBytes: maxBodyBytes}
 	s.routes()
 	return s
 }
@@ -73,18 +82,18 @@ func (s *Server) routes() {
 
 func (s *Server) handleRemoteWrite(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		http.Error(w, "method not allowed: use POST", http.StatusMethodNotAllowed)
 		return
 	}
 
-	body, err := io.ReadAll(r.Body)
+	body, err := s.readBody(r)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		writeRequestError(w, err)
 		return
 	}
 	decoded, err := snappy.Decode(nil, body)
 	if err != nil {
-		http.Error(w, "remote_write body must be snappy block encoded", http.StatusBadRequest)
+		http.Error(w, "remote_write body must be snappy block-encoded protobuf", http.StatusBadRequest)
 		return
 	}
 
@@ -100,13 +109,13 @@ func (s *Server) handleRemoteWrite(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleLokiPush(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		http.Error(w, "method not allowed: use POST", http.StatusMethodNotAllowed)
 		return
 	}
 
-	body, err := readPossiblyGzip(r)
+	body, err := s.readBody(r)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		writeRequestError(w, err)
 		return
 	}
 
@@ -115,19 +124,19 @@ func (s *Server) handleLokiPush(w http.ResponseWriter, r *http.Request) {
 	if strings.Contains(contentType, "json") {
 		var req lokiJSONPush
 		if err := json.Unmarshal(body, &req); err != nil {
-			http.Error(w, "invalid Loki JSON push", http.StatusBadRequest)
+			http.Error(w, "invalid Loki JSON push body", http.StatusBadRequest)
 			return
 		}
 		streams = req.Streams
 	} else {
 		decoded, err := snappy.Decode(nil, body)
 		if err != nil {
-			http.Error(w, "Loki protobuf push must be snappy block encoded", http.StatusBadRequest)
+			http.Error(w, "Loki protobuf push must be snappy block-encoded (or send Content-Type: application/json)", http.StatusBadRequest)
 			return
 		}
 		parsed, err := parseLokiPushProto(decoded)
 		if err != nil {
-			http.Error(w, "invalid Loki protobuf push", http.StatusBadRequest)
+			http.Error(w, "invalid Loki protobuf push body", http.StatusBadRequest)
 			return
 		}
 		streams = parsed
@@ -149,8 +158,8 @@ func (s *Server) handleLokiPush(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleOTLPMetrics(w http.ResponseWriter, r *http.Request) {
 	req := pmetricotlp.NewExportRequest()
-	if err := decodeOTLPRequest(r, req); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+	if err := s.decodeOTLPRequest(r, req); err != nil {
+		writeRequestError(w, err)
 		return
 	}
 	s.meter.ObserveMetrics(metricPoints(req.Metrics(), tenantFromRequest(r)))
@@ -159,8 +168,8 @@ func (s *Server) handleOTLPMetrics(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleOTLPLogs(w http.ResponseWriter, r *http.Request) {
 	req := plogotlp.NewExportRequest()
-	if err := decodeOTLPRequest(r, req); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+	if err := s.decodeOTLPRequest(r, req); err != nil {
+		writeRequestError(w, err)
 		return
 	}
 	for _, batch := range logBatches(req.Logs(), tenantFromRequest(r)) {
@@ -171,8 +180,8 @@ func (s *Server) handleOTLPLogs(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleOTLPTraces(w http.ResponseWriter, r *http.Request) {
 	req := ptraceotlp.NewExportRequest()
-	if err := decodeOTLPRequest(r, req); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+	if err := s.decodeOTLPRequest(r, req); err != nil {
+		writeRequestError(w, err)
 		return
 	}
 	td := req.Traces()
@@ -223,18 +232,30 @@ type otlpResponse interface {
 	MarshalProto() ([]byte, error)
 }
 
-func decodeOTLPRequest(r *http.Request, req otlpRequest) error {
+func (s *Server) decodeOTLPRequest(r *http.Request, req otlpRequest) error {
 	if r.Method != http.MethodPost {
-		return fmt.Errorf("method not allowed")
+		return errMethodNotAllowed
 	}
-	body, err := readPossiblyGzip(r)
+	body, err := s.readBody(r)
 	if err != nil {
 		return err
 	}
 	if strings.Contains(r.Header.Get("Content-Type"), "json") {
-		return req.UnmarshalJSON(body)
+		if err := req.UnmarshalJSON(body); err != nil {
+			return fmt.Errorf("invalid OTLP JSON body")
+		}
+		return nil
 	}
-	return req.UnmarshalProto(body)
+	if err := req.UnmarshalProto(body); err != nil {
+		return fmt.Errorf("invalid OTLP protobuf body (set Content-Type: application/json for JSON)")
+	}
+	return nil
+}
+
+func decodeOTLPRequest(r *http.Request, req otlpRequest) error {
+	// Kept for tests that call the helper directly; prefer Server.decodeOTLPRequest.
+	s := &Server{maxBodyBytes: 16 << 20}
+	return s.decodeOTLPRequest(r, req)
 }
 
 func writeOTLPSuccess(w http.ResponseWriter, resp otlpResponse) {
@@ -248,17 +269,51 @@ func writeOTLPSuccess(w http.ResponseWriter, resp otlpResponse) {
 	_, _ = w.Write(body)
 }
 
-func readPossiblyGzip(r *http.Request) ([]byte, error) {
+var (
+	errMethodNotAllowed = fmt.Errorf("method not allowed: use POST")
+	errBodyTooLarge     = fmt.Errorf("request body exceeds configured max_body_bytes")
+)
+
+func (s *Server) readBody(r *http.Request) ([]byte, error) {
+	r.Body = http.MaxBytesReader(nil, r.Body, s.maxBodyBytes)
 	var reader io.Reader = r.Body
 	if strings.EqualFold(r.Header.Get("Content-Encoding"), "gzip") {
 		gz, err := gzip.NewReader(r.Body)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("invalid gzip body: %w", err)
 		}
 		defer gz.Close()
 		reader = gz
 	}
-	return io.ReadAll(reader)
+	body, err := io.ReadAll(reader)
+	if err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			return nil, errBodyTooLarge
+		}
+		// MaxBytesReader may wrap as generic error containing message.
+		if strings.Contains(err.Error(), "http: request body too large") {
+			return nil, errBodyTooLarge
+		}
+		return nil, err
+	}
+	return body, nil
+}
+
+func writeRequestError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, errMethodNotAllowed):
+		http.Error(w, err.Error(), http.StatusMethodNotAllowed)
+	case errors.Is(err, errBodyTooLarge):
+		http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
+	default:
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	}
+}
+
+func readPossiblyGzip(r *http.Request) ([]byte, error) {
+	s := &Server{maxBodyBytes: 16 << 20}
+	return s.readBody(r)
 }
 
 func tenantFromRequest(r *http.Request) string {

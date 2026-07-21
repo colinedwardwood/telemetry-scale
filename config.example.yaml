@@ -1,6 +1,7 @@
 listen: ":4318"
 grpc_listen: ":4317"
 active_series_window: 20m
+max_body_bytes: 16777216 # 16 MiB
 enable_ha_dedup: true
 
 facet:

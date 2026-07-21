@@ -2,8 +2,10 @@ package meter
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"regexp"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -111,6 +113,16 @@ func compileConfig(cfg Config) (Config, error) {
 		cfg.Buckets = DefaultConfig().Buckets
 	}
 
+	if err := validateListenAddr("listen", cfg.Listen); err != nil {
+		return Config{}, err
+	}
+	if err := validateListenAddr("grpc_listen", cfg.GRPCListen); err != nil {
+		return Config{}, err
+	}
+	if err := validateFacet(cfg.Facet); err != nil {
+		return Config{}, err
+	}
+
 	names := map[string]struct{}{}
 	for bi := range cfg.Buckets {
 		if cfg.Buckets[bi].Name == "" {
@@ -122,6 +134,12 @@ func compileConfig(cfg Config) (Config, error) {
 		names[cfg.Buckets[bi].Name] = struct{}{}
 		for mi := range cfg.Buckets[bi].Matchers {
 			m := &cfg.Buckets[bi].Matchers[mi]
+			if m.Label == "" {
+				return Config{}, fmt.Errorf("bucket %q matcher %d has empty label", cfg.Buckets[bi].Name, mi)
+			}
+			if m.Regex == "" && !m.Exists {
+				return Config{}, fmt.Errorf("bucket %q matcher %q: set regex or exists: true", cfg.Buckets[bi].Name, m.Label)
+			}
 			if m.Regex != "" {
 				re, err := regexp.Compile(m.Regex)
 				if err != nil {
@@ -133,4 +151,36 @@ func compileConfig(cfg Config) (Config, error) {
 	}
 
 	return cfg, nil
+}
+
+func validateListenAddr(field, addr string) error {
+	if _, _, err := net.SplitHostPort(addr); err != nil {
+		return fmt.Errorf("%s %q is not a valid host:port listen address: %w", field, addr, err)
+	}
+	return nil
+}
+
+func validateFacet(f FacetConfig) error {
+	if !f.Enabled {
+		return nil
+	}
+	label := strings.TrimSpace(f.Label)
+	if label == "" {
+		return fmt.Errorf("facet.enabled is true but facet.label is empty")
+	}
+	for _, denied := range f.Deny {
+		if strings.EqualFold(denied, label) {
+			return fmt.Errorf("facet.label %q is on the deny list (high-cardinality)", label)
+		}
+	}
+	return nil
+}
+
+// BucketNames returns configured source bucket names in evaluation order.
+func (c Config) BucketNames() []string {
+	names := make([]string, len(c.Buckets))
+	for i, b := range c.Buckets {
+		names[i] = b.Name
+	}
+	return names
 }

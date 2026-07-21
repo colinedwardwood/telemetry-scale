@@ -209,6 +209,73 @@ func TestLoadConfigRejectsBadRegex(t *testing.T) {
 	}
 }
 
+func TestLoadConfigRejectsInvalidListen(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "bad-listen.yaml")
+	if err := os.WriteFile(path, []byte("listen: \"not-a-listen-addr\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadConfig(path); err == nil {
+		t.Fatal("expected invalid listen error")
+	}
+}
+
+func TestLoadConfigRejectsDuplicateBuckets(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "dup.yaml")
+	content := []byte("buckets:\n  - name: apps\n  - name: apps\n")
+	if err := os.WriteFile(path, content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadConfig(path); err == nil {
+		t.Fatal("expected duplicate bucket error")
+	}
+}
+
+func TestLoadConfigRejectsDeniedFacetLabel(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "facet.yaml")
+	content := []byte("facet:\n  enabled: true\n  label: pod\n  deny: [pod, instance]\n")
+	if err := os.WriteFile(path, content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadConfig(path); err == nil {
+		t.Fatal("expected denied facet label error")
+	}
+}
+
+func TestLoadConfigRejectsEmptyFacetLabelWhenEnabled(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "facet-empty.yaml")
+	content := []byte("facet:\n  enabled: true\n  label: \"\"\n")
+	if err := os.WriteFile(path, content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadConfig(path); err == nil {
+		t.Fatal("expected empty facet label error")
+	}
+}
+
+func TestLoadConfigRejectsMatcherWithoutLabel(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "matcher.yaml")
+	content := []byte("buckets:\n  - name: bad\n    matchers:\n      - regex: \".*\"\n")
+	if err := os.WriteFile(path, content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadConfig(path); err == nil {
+		t.Fatal("expected empty matcher label error")
+	}
+}
+
+func TestConfigBucketNames(t *testing.T) {
+	cfg := DefaultConfig()
+	names := cfg.BucketNames()
+	if len(names) != len(cfg.Buckets) || names[0] != "node_infra" {
+		t.Fatalf("unexpected bucket names: %#v", names)
+	}
+}
+
 func TestCaptureConfidenceLevels(t *testing.T) {
 	cases := []struct {
 		d    time.Duration

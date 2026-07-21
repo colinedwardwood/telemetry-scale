@@ -56,6 +56,17 @@ func runServe(args []string) int {
 		slog.Error("load config", "err", err)
 		return 1
 	}
+	slog.Info("config loaded",
+		"listen", cfg.Listen,
+		"grpc_listen", cfg.GRPCListen,
+		"enable_ha_dedup", cfg.EnableHADedup,
+		"active_series_window", cfg.ActiveSeriesWindow.String(),
+		"max_body_bytes", cfg.MaxBodyBytes,
+		"facet_enabled", cfg.Facet.Enabled,
+		"facet_label", cfg.Facet.Label,
+		"facet_top_n", cfg.Facet.TopN,
+		"buckets", cfg.BucketNames(),
+	)
 
 	m := meter.New(cfg)
 	s := server.NewWithLimits(m, cfg.MaxBodyBytes)

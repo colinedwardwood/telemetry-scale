@@ -17,6 +17,7 @@ import (
 
 	"github.com/colin/telemetry-scale/internal/meter"
 	"github.com/colin/telemetry-scale/internal/server"
+	"github.com/colin/telemetry-scale/internal/ui"
 )
 
 func main() {
@@ -59,6 +60,7 @@ func runServe(args []string) int {
 	slog.Info("config loaded",
 		"listen", cfg.Listen,
 		"grpc_listen", cfg.GRPCListen,
+		"ui_listen", cfg.UIListen,
 		"enable_ha_dedup", cfg.EnableHADedup,
 		"active_series_window", cfg.ActiveSeriesWindow.String(),
 		"max_body_bytes", cfg.MaxBodyBytes,
@@ -87,6 +89,18 @@ func runServe(args []string) int {
 	}
 	grpcServer := s.GRPCServer()
 
+	var uiServer *http.Server
+	if cfg.UIListen != "" {
+		uiServer = &http.Server{
+			Addr:              cfg.UIListen,
+			Handler:           ui.New(m).Handler(),
+			ReadHeaderTimeout: 10 * time.Second,
+			ReadTimeout:       30 * time.Second,
+			WriteTimeout:      30 * time.Second,
+			IdleTimeout:       60 * time.Second,
+		}
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	if cfg.Checkpoint.Enabled {
@@ -97,7 +111,7 @@ func runServe(args []string) int {
 		go runCheckpoints(ctx, m, cfg.Checkpoint.Path, interval)
 	}
 
-	errs := make(chan error, 1)
+	errs := make(chan error, 3)
 	go func() {
 		slog.Info("telemetry-scale HTTP receiver listening", "addr", cfg.Listen)
 		errs <- httpServer.ListenAndServe()
@@ -106,6 +120,12 @@ func runServe(args []string) int {
 		slog.Info("telemetry-scale OTLP gRPC receiver listening", "addr", cfg.GRPCListen)
 		errs <- server.ListenAndServeGRPC(cfg.GRPCListen, grpcServer)
 	}()
+	if uiServer != nil {
+		go func() {
+			slog.Info("telemetry-scale UI listening", "addr", cfg.UIListen)
+			errs <- uiServer.ListenAndServe()
+		}()
+	}
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
@@ -134,6 +154,11 @@ func runServe(args []string) int {
 	if err := server.Shutdown(shutdownCtx, httpServer); err != nil {
 		slog.Error("shutdown", "err", err)
 		return 1
+	}
+	if uiServer != nil {
+		if err := uiServer.Shutdown(shutdownCtx); err != nil {
+			slog.Error("ui shutdown", "err", err)
+		}
 	}
 	grpcServer.GracefulStop()
 	return 0

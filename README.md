@@ -30,7 +30,7 @@ Classic, native, and exponential histogram datapoints contribute their **bucket 
 
 Treat this receiver as an **SE / customer-lab tool** on a trusted network:
 
-- Prefer binding to localhost or a private sizing VLAN; do not publish `4317`/`4318` to the public internet
+- Prefer binding to localhost or a private sizing VLAN; do not publish `4317`/`4318`/`12355` to the public internet
 - `docker compose` publishes those ports on the host by default — that is convenient for demos and dangerous on shared Wi-Fi or customer prod nets
 - Authn/authz for ingest and report is intentionally out of scope for now; when you go live, flip Alloy destinations to Grafana Cloud (which does authenticate)
 
@@ -46,15 +46,16 @@ go run ./cmd/telemetry-scale -config config.example.yaml
 
 Useful Make targets: `make build`, `make test`, `make test-race`, `make run`, `make docker`, `make compose-up`.
 
-Docker Compose (HTTP `:4318`, OTLP gRPC `:4317`, mounts `config.example.yaml`):
+Docker Compose (HTTP `:4318`, OTLP gRPC `:4317`, UI `:12355`, mounts `config.example.yaml`):
 
 ```sh
 docker compose up --build -d
+open http://127.0.0.1:12355/
 curl -s http://127.0.0.1:4318/report | head
 docker compose down
 ```
 
-If those ports are already in use, override host mappings: `HTTP_PORT=14318 GRPC_PORT=14317 docker compose up --build -d`.
+If those ports are already in use, override host mappings: `HTTP_PORT=14318 GRPC_PORT=14317 UI_PORT=22355 docker compose up --build -d`.
 
 Multi-arch image build:
 
@@ -69,7 +70,11 @@ go run ./cmd/telemetry-scale report --url http://127.0.0.1:4318
 go run ./cmd/telemetry-scale report --url http://127.0.0.1:4318 --out telemetry-scale-report.json
 ```
 
-The default HTTP listener is `:4318`. The default OTLP gRPC listener is `:4317`.
+The default HTTP listener is `:4318`. The default OTLP gRPC listener is `:4317`. The live UI listens on `:12355` (set `ui_listen: ""` to disable).
+
+## Live UI
+
+Open `http://127.0.0.1:12355/` while the receiver is running. The page polls the same in-memory snapshot every 2s (totals, by-source, optional facet). It is read-only and has no authentication — same trust model as ingest/report.
 
 ## Point Alloy Here
 

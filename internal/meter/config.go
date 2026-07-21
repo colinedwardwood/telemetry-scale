@@ -14,6 +14,7 @@ import (
 type Config struct {
 	Listen             string           `yaml:"listen"`
 	GRPCListen         string           `yaml:"grpc_listen"`
+	UIListen           string           `yaml:"ui_listen"`
 	ActiveSeriesWindow time.Duration    `yaml:"active_series_window"`
 	EnableHADedup      bool             `yaml:"enable_ha_dedup"`
 	MaxBodyBytes       int64            `yaml:"max_body_bytes"`
@@ -52,6 +53,7 @@ func DefaultConfig() Config {
 	return Config{
 		Listen:             ":4318",
 		GRPCListen:         ":4317",
+		UIListen:           ":12355",
 		ActiveSeriesWindow: 20 * time.Minute,
 		EnableHADedup:      true,
 		MaxBodyBytes:       16 << 20, // 16 MiB
@@ -112,6 +114,12 @@ func compileConfig(cfg Config) (Config, error) {
 	}
 	if cfg.GRPCListen == "" {
 		cfg.GRPCListen = ":4317"
+	}
+	// UIListen empty means disabled; non-empty must be a valid host:port.
+	if cfg.UIListen != "" {
+		if err := validateListenAddr("ui_listen", cfg.UIListen); err != nil {
+			return Config{}, err
+		}
 	}
 	if cfg.ActiveSeriesWindow < 0 {
 		return Config{}, fmt.Errorf("active_series_window must be > 0, got %s", cfg.ActiveSeriesWindow)

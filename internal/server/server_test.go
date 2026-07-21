@@ -41,6 +41,60 @@ func TestRejectOversizedBody(t *testing.T) {
 	}
 }
 
+func TestRejectGzipBombPastLimit(t *testing.T) {
+	m := meter.New(meter.DefaultConfig())
+	s := NewWithLimits(m, 256)
+	ts := httptest.NewServer(s.Handler())
+	t.Cleanup(ts.Close)
+
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	if _, err := gz.Write([]byte(strings.Repeat("A", 4096))); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if buf.Len() >= 256 {
+		t.Fatalf("gzip payload unexpectedly large: %d", buf.Len())
+	}
+
+	req, err := http.NewRequest(http.MethodPost, ts.URL+"/loki/api/v1/push", bytes.NewReader(buf.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Encoding", "gzip")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusRequestEntityTooLarge {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("status = %d body = %s", resp.StatusCode, b)
+	}
+}
+
+func TestRejectSnappyDecodedPastLimit(t *testing.T) {
+	m := meter.New(meter.DefaultConfig())
+	s := NewWithLimits(m, 64)
+	ts := httptest.NewServer(s.Handler())
+	t.Cleanup(ts.Close)
+
+	raw := []byte(strings.Repeat("B", 1024))
+	body := snappy.Encode(nil, raw)
+	resp, err := http.Post(ts.URL+"/api/prom/push", "application/x-protobuf", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusRequestEntityTooLarge {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("status = %d body = %s", resp.StatusCode, b)
+	}
+}
+
 func TestRejectMalformedRemoteWrite(t *testing.T) {
 	s := New(meter.New(meter.DefaultConfig()))
 	ts := httptest.NewServer(s.Handler())

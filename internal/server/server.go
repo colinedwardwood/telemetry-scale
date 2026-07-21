@@ -91,8 +91,12 @@ func (s *Server) handleRemoteWrite(w http.ResponseWriter, r *http.Request) {
 		writeRequestError(w, err)
 		return
 	}
-	decoded, err := snappy.Decode(nil, body)
+	decoded, err := decodeSnappyCapped(body, s.maxBodyBytes)
 	if err != nil {
+		if errors.Is(err, errBodyTooLarge) {
+			writeRequestError(w, err)
+			return
+		}
 		http.Error(w, "remote_write body must be snappy block-encoded protobuf", http.StatusBadRequest)
 		return
 	}
@@ -129,8 +133,12 @@ func (s *Server) handleLokiPush(w http.ResponseWriter, r *http.Request) {
 		}
 		streams = req.Streams
 	} else {
-		decoded, err := snappy.Decode(nil, body)
+		decoded, err := decodeSnappyCapped(body, s.maxBodyBytes)
 		if err != nil {
+			if errors.Is(err, errBodyTooLarge) {
+				writeRequestError(w, err)
+				return
+			}
 			http.Error(w, "Loki protobuf push must be snappy block-encoded (or send Content-Type: application/json)", http.StatusBadRequest)
 			return
 		}
@@ -283,7 +291,8 @@ func (s *Server) readBody(r *http.Request) ([]byte, error) {
 			return nil, fmt.Errorf("invalid gzip body: %w", err)
 		}
 		defer gz.Close()
-		reader = gz
+		// Cap decompressed size independently of compressed wire size.
+		reader = io.LimitReader(gz, s.maxBodyBytes+1)
 	}
 	body, err := io.ReadAll(reader)
 	if err != nil {
@@ -297,7 +306,21 @@ func (s *Server) readBody(r *http.Request) ([]byte, error) {
 		}
 		return nil, err
 	}
+	if int64(len(body)) > s.maxBodyBytes {
+		return nil, errBodyTooLarge
+	}
 	return body, nil
+}
+
+func decodeSnappyCapped(src []byte, max int64) ([]byte, error) {
+	n, err := snappy.DecodedLen(src)
+	if err != nil {
+		return nil, err
+	}
+	if int64(n) > max {
+		return nil, errBodyTooLarge
+	}
+	return snappy.Decode(nil, src)
 }
 
 func writeRequestError(w http.ResponseWriter, err error) {

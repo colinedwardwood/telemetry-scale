@@ -79,7 +79,11 @@ Example shape:
 }
 ```
 
-Monthly projections assume the capture window is representative.
+Monthly projections assume the capture window is representative. The report also includes a `confidence` field (`low` | `medium` | `high`) based on capture duration:
+
+- **low**: under 1 hour
+- **medium**: under 24 hours
+- **high**: 24 hours or longer
 
 ## Source Buckets
 

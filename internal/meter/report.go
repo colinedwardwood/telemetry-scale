@@ -5,11 +5,12 @@ import "time"
 const secondsPerMonth = 30 * 24 * 60 * 60
 
 type Report struct {
-	Capture  CaptureInfo            `json:"capture"`
-	Totals   SignalGroup            `json:"totals"`
-	BySource map[string]SignalGroup `json:"by_source"`
-	ByFacet  map[string]SignalGroup `json:"by_facet,omitempty"`
-	Notes    []string               `json:"notes"`
+	Capture    CaptureInfo            `json:"capture"`
+	Confidence string                 `json:"confidence"`
+	Totals     SignalGroup            `json:"totals"`
+	BySource   map[string]SignalGroup `json:"by_source"`
+	ByFacet    map[string]SignalGroup `json:"by_facet,omitempty"`
+	Notes      []string               `json:"notes"`
 }
 
 type CaptureInfo struct {
@@ -87,4 +88,15 @@ func enrichGroupMap(in map[string]*counters, d time.Duration) map[string]SignalG
 		out[k] = enrichGroup(*v, d)
 	}
 	return out
+}
+
+func confidenceFor(d time.Duration) (string, string) {
+	switch {
+	case d < time.Hour:
+		return "low", "Capture is under 1 hour; monthly projections are low confidence."
+	case d < 24*time.Hour:
+		return "medium", "Capture is under 24 hours; treat monthly projections as directional."
+	default:
+		return "high", "Capture is at least 24 hours; projections are more representative if load is steady."
+	}
 }

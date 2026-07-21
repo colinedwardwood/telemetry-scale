@@ -178,6 +178,7 @@ func (m *Meter) Snapshot() Report {
 	m.mu.Unlock()
 
 	duration := now.Sub(start)
+	confidence, confidenceNote := confidenceFor(duration)
 	return Report{
 		Capture: CaptureInfo{
 			StartedAt: start,
@@ -185,12 +186,14 @@ func (m *Meter) Snapshot() Report {
 			Duration:  duration.String(),
 			Seconds:   duration.Seconds(),
 		},
-		Totals:   enrichGroup(total, duration),
-		BySource: enrichGroupMap(byBucket, duration),
-		ByFacet:  enrichGroupMap(byFacet, duration),
+		Confidence: confidence,
+		Totals:     enrichGroup(total, duration),
+		BySource:   enrichGroupMap(byBucket, duration),
+		ByFacet:    enrichGroupMap(byFacet, duration),
 		Notes: []string{
 			"These are telemetry sizing inputs for a quote, not a price.",
 			"Monthly GB projections assume the capture window is representative.",
+			confidenceNote,
 			"Metrics, logs, and traces are counted separately.",
 			"For classic/native/exponential histograms, each histogram datapoint contributes its bucket count toward samples (minimum 1). Series identity is still one series per metric+label set.",
 			"Telemetry payloads are decoded for counting and discarded; this app is not a datastore.",

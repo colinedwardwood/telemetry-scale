@@ -13,6 +13,7 @@ import (
 	"github.com/colin/telemetry-scale/internal/meter"
 	"github.com/golang/snappy"
 	"github.com/prometheus/prometheus/prompb"
+	writev2 "github.com/prometheus/prometheus/prompb/io/prometheus/write/v2"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/plog/plogotlp"
@@ -51,6 +52,94 @@ func TestReadyAndReport(t *testing.T) {
 	}
 	if len(report.Notes) == 0 {
 		t.Fatal("expected report notes")
+	}
+}
+
+func TestRemoteWriteV2(t *testing.T) {
+	m := meter.New(meter.DefaultConfig())
+	s := New(m)
+	ts := httptest.NewServer(s.Handler())
+	t.Cleanup(ts.Close)
+
+	req := &writev2.Request{
+		Symbols: []string{"", "__name__", "up", "job", "node-exporter"},
+		Timeseries: []writev2.TimeSeries{{
+			LabelsRefs: []uint32{1, 2, 3, 4},
+			Samples:    []writev2.Sample{{Value: 1, Timestamp: 1}},
+		}},
+	}
+	raw, err := req.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := snappy.Encode(nil, raw)
+	httpReq, err := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/write", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	httpReq.Header.Set("Content-Type", "application/x-protobuf;proto=io.prometheus.write.v2.Request")
+	resp, err := http.DefaultClient.Do(httpReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("status = %d body = %s", resp.StatusCode, b)
+	}
+	report := m.Snapshot()
+	if report.Totals.Metrics.ActiveSeries != 1 || report.Totals.Metrics.Samples != 1 {
+		t.Fatalf("unexpected RW2 totals: %#v", report.Totals.Metrics)
+	}
+	if report.BySource["node_infra"].Metrics.Samples != 1 {
+		t.Fatalf("expected node_infra from RW2 labels, got %#v", report.BySource)
+	}
+}
+
+func TestOTLPJSONMetricsLogsTraces(t *testing.T) {
+	m := meter.New(meter.DefaultConfig())
+	s := New(m)
+	ts := httptest.NewServer(s.Handler())
+	t.Cleanup(ts.Close)
+
+	md := pmetric.NewMetrics()
+	rm := md.ResourceMetrics().AppendEmpty()
+	rm.Resource().Attributes().PutStr("service.name", "checkout")
+	metric := rm.ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+	metric.SetName("http.requests")
+	metric.SetEmptyGauge().DataPoints().AppendEmpty().SetDoubleValue(1)
+	metricsJSON, err := pmetricotlp.NewExportRequestFromMetrics(md).MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	postJSON(t, ts.URL+"/v1/metrics", metricsJSON)
+
+	ld := plog.NewLogs()
+	rl := ld.ResourceLogs().AppendEmpty()
+	rl.Resource().Attributes().PutStr("job", "integrations/mysql")
+	rl.ScopeLogs().AppendEmpty().LogRecords().AppendEmpty().Body().SetStr("json-log")
+	logsJSON, err := plogotlp.NewExportRequestFromLogs(ld).MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	postJSON(t, ts.URL+"/v1/logs", logsJSON)
+
+	td := ptrace.NewTraces()
+	rs := td.ResourceSpans().AppendEmpty()
+	rs.Resource().Attributes().PutStr("service.name", "checkout")
+	span := rs.ScopeSpans().AppendEmpty().Spans().AppendEmpty()
+	span.SetName("GET /")
+	span.SetTraceID(pcommon.TraceID{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16})
+	span.SetSpanID(pcommon.SpanID{1, 2, 3, 4, 5, 6, 7, 8})
+	tracesJSON, err := ptraceotlp.NewExportRequestFromTraces(td).MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	postJSON(t, ts.URL+"/v1/traces", tracesJSON)
+
+	report := m.Snapshot()
+	if report.Totals.Metrics.ActiveSeries < 1 || report.Totals.Logs.Lines < 1 || report.Totals.Traces.Spans < 1 {
+		t.Fatalf("expected OTLP JSON ingest, got %#v", report.Totals)
 	}
 }
 
@@ -254,6 +343,19 @@ func TestMethodNotAllowed(t *testing.T) {
 func postProto(t *testing.T, url string, body []byte) {
 	t.Helper()
 	resp, err := http.Post(url, "application/x-protobuf", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("%s status = %d body = %s", url, resp.StatusCode, b)
+	}
+}
+
+func postJSON(t *testing.T, url string, body []byte) {
+	t.Helper()
+	resp, err := http.Post(url, "application/json", bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}

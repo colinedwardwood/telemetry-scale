@@ -24,6 +24,16 @@ This approximates what a Prometheus backend would store so active-series estimat
 
 Classic, native, and exponential histogram datapoints contribute their **bucket count** toward `samples` (minimum 1). Active series still count as one series per metric name + label set. This is a sizing approximation, not Grafana Cloud billable-series math.
 
+## Security / threat model
+
+**There is no authentication** on ingest (`/api/prom/push`, Loki, OTLP) or on `/report` and `/metrics`. BasicAuth credentials, if sent, are only used as a tenant *label* — the password is ignored and nothing is authorized.
+
+Treat this receiver as an **SE / customer-lab tool** on a trusted network:
+
+- Prefer binding to localhost or a private sizing VLAN; do not publish `4317`/`4318` to the public internet
+- `docker compose` publishes those ports on the host by default — that is convenient for demos and dangerous on shared Wi-Fi or customer prod nets
+- Authn/authz for ingest and report is intentionally out of scope for now; when you go live, flip Alloy destinations to Grafana Cloud (which does authenticate)
+
 ## Run
 
 Local binary:

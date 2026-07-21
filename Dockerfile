@@ -12,6 +12,6 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} \
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/telemetry-scale /telemetry-scale
 COPY config.example.yaml /config.example.yaml
-EXPOSE 4318 4317
+EXPOSE 4318 4317 12355
 ENTRYPOINT ["/telemetry-scale"]
 CMD ["-config", "/config.example.yaml"]

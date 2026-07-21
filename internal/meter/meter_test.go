@@ -232,7 +232,7 @@ func TestLabelsFromString(t *testing.T) {
 func TestLoadConfigFromFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")
-	content := []byte("listen: \":9999\"\ngrpc_listen: \":9998\"\nenable_ha_dedup: false\n")
+	content := []byte("listen: \":9999\"\ngrpc_listen: \":9998\"\nui_listen: \":12355\"\nenable_ha_dedup: false\n")
 	if err := os.WriteFile(path, content, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -240,8 +240,23 @@ func TestLoadConfigFromFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Listen != ":9999" || cfg.GRPCListen != ":9998" || cfg.EnableHADedup {
+	if cfg.Listen != ":9999" || cfg.GRPCListen != ":9998" || cfg.UIListen != ":12355" || cfg.EnableHADedup {
 		t.Fatalf("unexpected config: %#v", cfg)
+	}
+}
+
+func TestLoadConfigAllowsEmptyUIListen(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "noui.yaml")
+	if err := os.WriteFile(path, []byte("ui_listen: \"\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.UIListen != "" {
+		t.Fatalf("ui_listen = %q, want empty", cfg.UIListen)
 	}
 }
 

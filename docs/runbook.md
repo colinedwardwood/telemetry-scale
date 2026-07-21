@@ -24,6 +24,7 @@ Or run with Docker Compose:
 
 ```sh
 docker compose up --build -d
+open http://127.0.0.1:12355/
 ```
 
 Or run the container directly:

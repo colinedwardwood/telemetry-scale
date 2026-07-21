@@ -10,9 +10,15 @@ It does **not** compute a price or try to match an invoice. It produces the inpu
 - OTLP: same measures by signal
 - Source breakdown: node infra, Kubernetes control-plane, integrations, apps, and unclassified telemetry
 
-### Histogram counting
+### OTLP metrics identity
 
-Classic, native, and exponential histogram datapoints contribute their **bucket count** toward `samples` (minimum 1). Active series still count as one series per metric name + label set. This is a sizing approximation, not Grafana Cloud billable-series math.
+OTLP metrics are counted after a lightweight Prometheus-style mapping:
+
+- Resource attrs promote to `job` / `instance` / `namespace` when those labels are absent
+- A `target_info` series is counted per resource with attributes
+- Metric names are sanitized; monotonic sums get `_total`; simple units like `ms` / `bytes` may be appended
+
+This approximates what a Prometheus backend would store so active-series estimates are meaningful.
 
 ## Run
 

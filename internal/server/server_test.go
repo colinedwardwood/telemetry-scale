@@ -60,6 +60,40 @@ func TestRejectMalformedRemoteWrite(t *testing.T) {
 	}
 }
 
+func TestOTLPPromSeriesIdentity(t *testing.T) {
+	md := pmetric.NewMetrics()
+	rm := md.ResourceMetrics().AppendEmpty()
+	rm.Resource().Attributes().PutStr("service.name", "checkout")
+	rm.Resource().Attributes().PutStr("service.instance.id", "pod-1")
+	rm.Resource().Attributes().PutStr("k8s.namespace.name", "shop")
+	metric := rm.ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+	metric.SetName("http.server.duration")
+	metric.SetUnit("ms")
+	sum := metric.SetEmptySum()
+	sum.SetIsMonotonic(true)
+	sum.DataPoints().AppendEmpty().SetDoubleValue(1)
+
+	points := metricPoints(md, "tenant-a")
+	var sawTarget, sawMetric bool
+	for _, p := range points {
+		switch p.Labels["__name__"] {
+		case "target_info":
+			sawTarget = true
+			if p.Labels["job"] != "checkout" || p.Labels["instance"] != "pod-1" || p.Labels["namespace"] != "shop" {
+				t.Fatalf("target_info labels = %#v", p.Labels)
+			}
+		case "http_server_duration_total_ms":
+			sawMetric = true
+			if p.Labels["job"] != "checkout" {
+				t.Fatalf("metric job = %q", p.Labels["job"])
+			}
+		}
+	}
+	if !sawTarget || !sawMetric {
+		t.Fatalf("expected target_info and renamed metric series, got %#v", points)
+	}
+}
+
 func TestReadyAndReport(t *testing.T) {
 	s := New(meter.New(meter.DefaultConfig()))
 	ts := httptest.NewServer(s.Handler())

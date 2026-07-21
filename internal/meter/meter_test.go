@@ -186,6 +186,43 @@ func TestLoadConfigRejectsBadRegex(t *testing.T) {
 	}
 }
 
+func TestCaptureConfidenceLevels(t *testing.T) {
+	cases := []struct {
+		d    time.Duration
+		want string
+	}{
+		{30 * time.Minute, "low"},
+		{6 * time.Hour, "medium"},
+		{24 * time.Hour, "high"},
+		{48 * time.Hour, "high"},
+	}
+	for _, tc := range cases {
+		got, note := confidenceFor(tc.d)
+		if got != tc.want {
+			t.Fatalf("duration %v: confidence=%q want %q", tc.d, got, tc.want)
+		}
+		if note == "" {
+			t.Fatalf("duration %v: expected confidence note", tc.d)
+		}
+	}
+
+	m := New(DefaultConfig())
+	report := m.Snapshot()
+	if report.Confidence != "low" {
+		t.Fatalf("fresh capture confidence = %q, want low", report.Confidence)
+	}
+	found := false
+	for _, note := range report.Notes {
+		if strings.Contains(note, "under 1 hour") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected low-confidence note, got %#v", report.Notes)
+	}
+}
+
 func TestReportNotesDescribeHistogramCounting(t *testing.T) {
 	report := New(DefaultConfig()).Snapshot()
 	found := false

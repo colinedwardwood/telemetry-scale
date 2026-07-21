@@ -9,6 +9,15 @@ import (
 	"time"
 )
 
+func mustNew(t *testing.T, cfg Config) *Meter {
+	t.Helper()
+	m, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
 func TestExpandedDefaultMatchers(t *testing.T) {
 	cases := []struct {
 		labels map[string]string
@@ -23,7 +32,7 @@ func TestExpandedDefaultMatchers(t *testing.T) {
 		{map[string]string{"__name__": "container_memory_working_set_bytes", "job": "cadvisor"}, "node_infra"},
 	}
 	for _, tc := range cases {
-		m := New(DefaultConfig())
+		m := mustNew(t, DefaultConfig())
 		m.ObserveMetrics([]SeriesPoint{{Labels: tc.labels, Samples: 1}})
 		report := m.Snapshot()
 		if report.BySource[tc.want].Metrics.Samples != 1 {
@@ -36,7 +45,7 @@ func TestMetricsSourceBucketsAndFacet(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Facet.Enabled = true
 	cfg.Facet.Label = "namespace"
-	m := New(cfg)
+	m := mustNew(t, cfg)
 
 	m.ObserveMetrics([]SeriesPoint{
 		{Labels: map[string]string{"__name__": "node_cpu_seconds_total", "job": "node-exporter", "namespace": "monitoring"}, Samples: 2},
@@ -61,7 +70,7 @@ func TestMetricsSourceBucketsAndFacet(t *testing.T) {
 func TestHADedupStripsReplica(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.EnableHADedup = true
-	m := New(cfg)
+	m := mustNew(t, cfg)
 
 	labelsA := map[string]string{"__name__": "up", "job": "app", "cluster": "prod", "__replica__": "a"}
 	labelsB := map[string]string{"__name__": "up", "job": "app", "cluster": "prod", "__replica__": "b"}
@@ -82,7 +91,7 @@ func TestLogsAndTracesSplitBySignal(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Facet.Enabled = true
 	cfg.Facet.Label = "namespace"
-	m := New(cfg)
+	m := mustNew(t, cfg)
 
 	m.ObserveMetrics([]SeriesPoint{
 		{Labels: map[string]string{"__name__": "up", "service.name": "checkout", "namespace": "shop"}, Samples: 4},
@@ -127,7 +136,7 @@ func TestLogsAndTracesSplitBySignal(t *testing.T) {
 }
 
 func TestIntegrationsAndUnclassifiedBuckets(t *testing.T) {
-	m := New(DefaultConfig())
+	m := mustNew(t, DefaultConfig())
 	m.ObserveMetrics([]SeriesPoint{
 		{Labels: map[string]string{"__name__": "up", "job": "integrations/mysql"}, Samples: 1},
 		{Labels: map[string]string{"__name__": "custom_metric"}, Samples: 1},
@@ -146,7 +155,7 @@ func TestFacetOverflowUsesOther(t *testing.T) {
 	cfg.Facet.Enabled = true
 	cfg.Facet.Label = "namespace"
 	cfg.Facet.TopN = 1
-	m := New(cfg)
+	m := mustNew(t, cfg)
 
 	m.ObserveLogs(LogBatch{Labels: map[string]string{"namespace": "a", "job": "app"}, Lines: 1, Bytes: 10})
 	m.ObserveLogs(LogBatch{Labels: map[string]string{"namespace": "b", "job": "app"}, Lines: 1, Bytes: 20})
@@ -163,7 +172,7 @@ func TestFacetOverflowUsesOther(t *testing.T) {
 func TestActiveSeriesPurge(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.ActiveSeriesWindow = 10 * time.Millisecond
-	m := New(cfg)
+	m := mustNew(t, cfg)
 
 	m.ObserveMetrics([]SeriesPoint{{Labels: map[string]string{"__name__": "up", "job": "app"}, Samples: 1}})
 	if m.Snapshot().Totals.Metrics.ActiveSeries != 1 {
@@ -277,6 +286,47 @@ func TestConfigBucketNames(t *testing.T) {
 	}
 }
 
+func TestLoadConfigRejectsNegativeWindow(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "neg.yaml")
+	if err := os.WriteFile(path, []byte("active_series_window: -1m\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadConfig(path); err == nil {
+		t.Fatal("expected negative window error")
+	}
+}
+
+func TestLoadConfigRejectsHugeTopN(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "topn.yaml")
+	if err := os.WriteFile(path, []byte("facet:\n  top_n: 100000\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadConfig(path); err == nil {
+		t.Fatal("expected top_n cap error")
+	}
+}
+
+func TestLoadConfigRejectsHugeMaxBodyBytes(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "body.yaml")
+	if err := os.WriteFile(path, []byte("max_body_bytes: 9999999999\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadConfig(path); err == nil {
+		t.Fatal("expected max_body_bytes cap error")
+	}
+}
+
+func TestNewSurfacesCompileError(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Buckets = []BucketConfig{{Name: "a"}, {Name: "a"}}
+	if _, err := New(cfg); err == nil {
+		t.Fatal("expected duplicate bucket error from New")
+	}
+}
+
 func TestCaptureConfidenceLevels(t *testing.T) {
 	cases := []struct {
 		d    time.Duration
@@ -297,7 +347,7 @@ func TestCaptureConfidenceLevels(t *testing.T) {
 		}
 	}
 
-	m := New(DefaultConfig())
+	m := mustNew(t, DefaultConfig())
 	report := m.Snapshot()
 	if report.Confidence != "low" {
 		t.Fatalf("fresh capture confidence = %q, want low", report.Confidence)
@@ -315,7 +365,7 @@ func TestCaptureConfidenceLevels(t *testing.T) {
 }
 
 func TestReportNotesDescribeHistogramCounting(t *testing.T) {
-	report := New(DefaultConfig()).Snapshot()
+	report := mustNew(t, DefaultConfig()).Snapshot()
 	found := false
 	for _, note := range report.Notes {
 		if strings.Contains(strings.ToLower(note), "histogram") {
@@ -351,7 +401,7 @@ func TestConcurrentFacetObserveRaceFree(t *testing.T) {
 	cfg.Facet.Enabled = true
 	cfg.Facet.Label = "namespace"
 	cfg.Facet.TopN = 50
-	m := New(cfg)
+	m := mustNew(t, cfg)
 
 	var wg sync.WaitGroup
 	for i := 0; i < 8; i++ {

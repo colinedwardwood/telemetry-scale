@@ -94,20 +94,44 @@ func LoadConfig(path string) (Config, error) {
 }
 
 func compileConfig(cfg Config) (Config, error) {
+	const (
+		maxBodyBytesCap       = 256 << 20 // 256 MiB
+		maxFacetTopN          = 1000
+		maxActiveSeriesWindow = 7 * 24 * time.Hour
+	)
+
 	if cfg.Listen == "" {
 		cfg.Listen = ":4318"
 	}
 	if cfg.GRPCListen == "" {
 		cfg.GRPCListen = ":4317"
 	}
+	if cfg.ActiveSeriesWindow < 0 {
+		return Config{}, fmt.Errorf("active_series_window must be > 0, got %s", cfg.ActiveSeriesWindow)
+	}
 	if cfg.ActiveSeriesWindow == 0 {
 		cfg.ActiveSeriesWindow = 20 * time.Minute
 	}
-	if cfg.MaxBodyBytes <= 0 {
+	if cfg.ActiveSeriesWindow > maxActiveSeriesWindow {
+		return Config{}, fmt.Errorf("active_series_window %s exceeds max %s", cfg.ActiveSeriesWindow, maxActiveSeriesWindow)
+	}
+	if cfg.MaxBodyBytes < 0 {
+		return Config{}, fmt.Errorf("max_body_bytes must be >= 0, got %d", cfg.MaxBodyBytes)
+	}
+	if cfg.MaxBodyBytes == 0 {
 		cfg.MaxBodyBytes = 16 << 20
 	}
-	if cfg.Facet.TopN <= 0 {
+	if cfg.MaxBodyBytes > maxBodyBytesCap {
+		return Config{}, fmt.Errorf("max_body_bytes %d exceeds max %d", cfg.MaxBodyBytes, maxBodyBytesCap)
+	}
+	if cfg.Facet.TopN < 0 {
+		return Config{}, fmt.Errorf("facet.top_n must be >= 0, got %d", cfg.Facet.TopN)
+	}
+	if cfg.Facet.TopN == 0 {
 		cfg.Facet.TopN = 50
+	}
+	if cfg.Facet.TopN > maxFacetTopN {
+		return Config{}, fmt.Errorf("facet.top_n %d exceeds max %d", cfg.Facet.TopN, maxFacetTopN)
 	}
 	if len(cfg.Buckets) == 0 {
 		cfg.Buckets = DefaultConfig().Buckets

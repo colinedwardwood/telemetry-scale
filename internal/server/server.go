@@ -369,7 +369,7 @@ func decodeRemoteWrite(body []byte, contentType string, tenant string) ([]meter.
 					labels[req.Symbols[nameIdx]] = req.Symbols[valueIdx]
 				}
 			}
-			points = append(points, meter.SeriesPoint{Labels: labels, Samples: int64(len(ts.Samples) + len(ts.Exemplars) + len(ts.Histograms))})
+			points = append(points, meter.SeriesPoint{Labels: labels, Samples: remoteWriteV2SampleCount(ts)})
 		}
 		return points, nil
 	}
@@ -384,9 +384,38 @@ func decodeRemoteWrite(body []byte, contentType string, tenant string) ([]meter.
 		for _, l := range ts.Labels {
 			labels[l.Name] = l.Value
 		}
-		points = append(points, meter.SeriesPoint{Labels: labels, Samples: int64(len(ts.Samples) + len(ts.Exemplars) + len(ts.Histograms))})
+		points = append(points, meter.SeriesPoint{Labels: labels, Samples: remoteWriteV1SampleCount(ts)})
 	}
 	return points, nil
+}
+
+// remoteWriteV1SampleCount counts float samples plus histogram bucket slots.
+// Exemplars are intentionally excluded — they are not DPM samples.
+func remoteWriteV1SampleCount(ts prompb.TimeSeries) int64 {
+	n := int64(len(ts.Samples))
+	for _, h := range ts.Histograms {
+		n += histogramBucketSlots(len(h.PositiveDeltas)+len(h.NegativeDeltas)+len(h.PositiveCounts)+len(h.NegativeCounts), h.GetZeroCountInt() != 0 || h.GetZeroCountFloat() != 0)
+	}
+	return n
+}
+
+func remoteWriteV2SampleCount(ts writev2.TimeSeries) int64 {
+	n := int64(len(ts.Samples))
+	for _, h := range ts.Histograms {
+		n += histogramBucketSlots(len(h.PositiveDeltas)+len(h.NegativeDeltas)+len(h.PositiveCounts)+len(h.NegativeCounts), h.GetZeroCountInt() != 0 || h.GetZeroCountFloat() != 0)
+	}
+	return n
+}
+
+func histogramBucketSlots(bucketValues int, hasZero bool) int64 {
+	n := int64(bucketValues)
+	if hasZero {
+		n++
+	}
+	if n < 1 {
+		return 1
+	}
+	return n
 }
 
 type metricsGRPC struct {

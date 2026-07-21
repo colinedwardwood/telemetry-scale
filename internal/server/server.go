@@ -12,9 +12,9 @@ import (
 	"strings"
 
 	"github.com/colin/telemetry-scale/internal/meter"
+	"github.com/colin/telemetry-scale/internal/prompb"
+	writev2 "github.com/colin/telemetry-scale/internal/writev2"
 	"github.com/golang/snappy"
-	"github.com/prometheus/prometheus/prompb"
-	writev2 "github.com/prometheus/prometheus/prompb/io/prometheus/write/v2"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/plog/plogotlp"

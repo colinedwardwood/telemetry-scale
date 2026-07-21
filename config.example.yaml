@@ -18,21 +18,27 @@ buckets:
   - name: node_infra
     matchers:
       - label: job
-        regex: "^(node-exporter|node|cadvisor)$"
+        regex: "^(node-exporter|node|nodelocaldns|cadvisor|node-exporter/.*)$"
       - label: __name__
-        regex: "^node_"
+        regex: "^(node_|cadvisor_|container_cpu_|container_memory_|container_network_)"
+      - label: job
+        regex: ".*(node-exporter|cadvisor).*"
   - name: k8s_control
     matchers:
       - label: job
-        regex: "^kube-.*"
+        regex: "^(kube-.*|kubernetes-.*|apiserver|kubelet|kube-state-metrics|coredns|etcd)$"
       - label: namespace
-        regex: "^(kube-system|monitoring)$"
+        regex: "^(kube-system|kube-public|kube-node-lease|monitoring|observability|cattle-.*)$"
       - label: k8s.namespace.name
-        regex: "^(kube-system|monitoring)$"
+        regex: "^(kube-system|kube-public|kube-node-lease|monitoring|observability|cattle-.*)$"
+      - label: __name__
+        regex: "^(kube_|apiserver_|etcd_|coredns_)"
   - name: integrations
     matchers:
       - label: job
-        regex: "^integrations/.*"
+        regex: "^(integrations/.*|grafana-agent|alloy)$"
+      - label: job
+        regex: "^integration-.*"
   - name: apps
     matchers:
       - label: service
@@ -43,5 +49,6 @@ buckets:
         exists: true
       - label: app
         exists: true
+      - label: app.kubernetes.io/name
+        exists: true
   - name: unclassified
-

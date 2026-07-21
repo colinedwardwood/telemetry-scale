@@ -576,17 +576,72 @@ func metricPoints(md pmetric.Metrics, tenant string) []meter.SeriesPoint {
 		rm := md.ResourceMetrics().At(i)
 		resource := attrsToMap(rm.Resource().Attributes())
 		resource["tenant"] = tenant
+		promoteResourceLabels(resource)
+		if hasNonIdentityResourceAttrs(resource) {
+			target := cloneMap(resource)
+			target["__name__"] = "target_info"
+			points = append(points, meter.SeriesPoint{Labels: target, Samples: 1})
+		}
 		for j := 0; j < rm.ScopeMetrics().Len(); j++ {
 			sm := rm.ScopeMetrics().At(j)
 			for k := 0; k < sm.Metrics().Len(); k++ {
 				metric := sm.Metrics().At(k)
 				labels := cloneMap(resource)
-				labels["__name__"] = sanitizeMetricName(metric.Name())
+				labels["__name__"] = prometheusMetricName(metric)
 				appendMetricPoints(&points, labels, metric)
 			}
 		}
 	}
 	return points
+}
+
+func promoteResourceLabels(resource map[string]string) {
+	if resource["service.name"] != "" && resource["job"] == "" {
+		resource["job"] = resource["service.name"]
+	}
+	if resource["service_name"] != "" && resource["job"] == "" {
+		resource["job"] = resource["service_name"]
+	}
+	if resource["service.instance.id"] != "" && resource["instance"] == "" {
+		resource["instance"] = resource["service.instance.id"]
+	}
+	if resource["k8s.namespace.name"] != "" && resource["namespace"] == "" {
+		resource["namespace"] = resource["k8s.namespace.name"]
+	}
+}
+
+func hasNonIdentityResourceAttrs(resource map[string]string) bool {
+	for k := range resource {
+		switch k {
+		case "tenant", "__name__":
+			continue
+		default:
+			return true
+		}
+	}
+	return false
+}
+
+func prometheusMetricName(metric pmetric.Metric) string {
+	name := sanitizeMetricName(metric.Name())
+	unit := sanitizeMetricName(metric.Unit())
+	switch metric.Type() {
+	case pmetric.MetricTypeSum:
+		if metric.Sum().IsMonotonic() && !strings.HasSuffix(name, "_total") && !strings.HasSuffix(name, "_sum") {
+			name += "_total"
+		}
+	}
+	if unit != "" && unit != "1" && !strings.HasSuffix(name, "_"+unit) {
+		// Keep lightweight: append only simple unit tokens already sanitized.
+		switch unit {
+		case "s", "ms", "us", "ns", "By", "bytes":
+			if unit == "By" || unit == "bytes" {
+				unit = "bytes"
+			}
+			name += "_" + unit
+		}
+	}
+	return name
 }
 
 func appendMetricPoints(points *[]meter.SeriesPoint, base map[string]string, metric pmetric.Metric) {

@@ -21,24 +21,15 @@ type Meter struct {
 	mu             sync.RWMutex
 	seriesLastSeen map[uint64]time.Time
 	seriesMeta     map[uint64]seriesMeta
-	total          Counters
-	byBucket       map[string]*Counters
-	byFacet        map[string]*Counters
+	total          counters
+	byBucket       map[string]*counters
+	byFacet        map[string]*counters
 	haLeaders      map[string]string
 }
 
 type seriesMeta struct {
 	Bucket string
 	Facet  string
-}
-
-type Counters struct {
-	ActiveSeries int64 `json:"active_series,omitempty"`
-	Samples      int64 `json:"samples,omitempty"`
-	Lines        int64 `json:"lines,omitempty"`
-	Spans        int64 `json:"spans,omitempty"`
-	Bytes        int64 `json:"bytes,omitempty"`
-	Requests     int64 `json:"requests,omitempty"`
 }
 
 type SeriesPoint struct {
@@ -60,9 +51,9 @@ type TraceBatch struct {
 
 func New(cfg Config) *Meter {
 	cfg, _ = compileConfig(cfg)
-	byBucket := make(map[string]*Counters, len(cfg.Buckets))
+	byBucket := make(map[string]*counters, len(cfg.Buckets))
 	for _, b := range cfg.Buckets {
-		byBucket[b.Name] = &Counters{}
+		byBucket[b.Name] = &counters{}
 	}
 
 	return &Meter{
@@ -71,7 +62,7 @@ func New(cfg Config) *Meter {
 		seriesLastSeen: map[uint64]time.Time{},
 		seriesMeta:     map[uint64]seriesMeta{},
 		byBucket:       byBucket,
-		byFacet:        map[string]*Counters{},
+		byFacet:        map[string]*counters{},
 		haLeaders:      map[string]string{},
 	}
 }
@@ -83,7 +74,7 @@ func (m *Meter) ObserveMetrics(points []SeriesPoint) {
 	defer m.mu.Unlock()
 	m.purgeLocked(now)
 
-	m.total.Requests++
+	m.total.metrics.Requests++
 	for _, p := range points {
 		labels := normalizeLabels(p.Labels)
 		if m.cfg.EnableHADedup && !m.acceptHALocked(labels) {
@@ -105,20 +96,20 @@ func (m *Meter) ObserveMetrics(points []SeriesPoint) {
 		}
 		c := m.bucketCountersLocked(bucket)
 		if !existed {
-			c.ActiveSeries++
+			c.metrics.ActiveSeries++
 		}
-		c.Samples += samples
-		m.total.Samples += samples
+		c.metrics.Samples += samples
+		m.total.metrics.Samples += samples
 
 		if facet != "" {
 			fc := m.facetCountersLocked(facet)
 			if !existed {
-				fc.ActiveSeries++
+				fc.metrics.ActiveSeries++
 			}
-			fc.Samples += samples
+			fc.metrics.Samples += samples
 		}
 	}
-	m.total.ActiveSeries = int64(len(m.seriesLastSeen))
+	m.total.metrics.ActiveSeries = int64(len(m.seriesLastSeen))
 }
 
 func (m *Meter) ObserveLogs(batch LogBatch) {
@@ -128,18 +119,18 @@ func (m *Meter) ObserveLogs(batch LogBatch) {
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.total.Requests++
-	m.total.Lines += batch.Lines
-	m.total.Bytes += batch.Bytes
+	m.total.logs.Requests++
+	m.total.logs.Lines += batch.Lines
+	m.total.logs.Bytes += batch.Bytes
 
 	c := m.bucketCountersLocked(bucket)
-	c.Lines += batch.Lines
-	c.Bytes += batch.Bytes
+	c.logs.Lines += batch.Lines
+	c.logs.Bytes += batch.Bytes
 
 	if facet != "" {
 		fc := m.facetCountersLocked(facet)
-		fc.Lines += batch.Lines
-		fc.Bytes += batch.Bytes
+		fc.logs.Lines += batch.Lines
+		fc.logs.Bytes += batch.Bytes
 	}
 }
 
@@ -150,18 +141,18 @@ func (m *Meter) ObserveTraces(batch TraceBatch) {
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.total.Requests++
-	m.total.Spans += batch.Spans
-	m.total.Bytes += batch.Bytes
+	m.total.traces.Requests++
+	m.total.traces.Spans += batch.Spans
+	m.total.traces.Bytes += batch.Bytes
 
 	c := m.bucketCountersLocked(bucket)
-	c.Spans += batch.Spans
-	c.Bytes += batch.Bytes
+	c.traces.Spans += batch.Spans
+	c.traces.Bytes += batch.Bytes
 
 	if facet != "" {
 		fc := m.facetCountersLocked(facet)
-		fc.Spans += batch.Spans
-		fc.Bytes += batch.Bytes
+		fc.traces.Spans += batch.Spans
+		fc.traces.Bytes += batch.Bytes
 	}
 }
 
@@ -170,16 +161,18 @@ func (m *Meter) Snapshot() Report {
 
 	m.mu.Lock()
 	m.purgeLocked(now)
-	m.total.ActiveSeries = int64(len(m.seriesLastSeen))
+	m.total.metrics.ActiveSeries = int64(len(m.seriesLastSeen))
 
 	total := m.total
-	byBucket := make(map[string]Counters, len(m.byBucket))
+	byBucket := make(map[string]*counters, len(m.byBucket))
 	for k, v := range m.byBucket {
-		byBucket[k] = *v
+		cp := *v
+		byBucket[k] = &cp
 	}
-	byFacet := make(map[string]Counters, len(m.byFacet))
+	byFacet := make(map[string]*counters, len(m.byFacet))
 	for k, v := range m.byFacet {
-		byFacet[k] = *v
+		cp := *v
+		byFacet[k] = &cp
 	}
 	start := m.start
 	m.mu.Unlock()
@@ -192,12 +185,13 @@ func (m *Meter) Snapshot() Report {
 			Duration:  duration.String(),
 			Seconds:   duration.Seconds(),
 		},
-		Totals:   enrichCounters(total, duration),
-		BySource: enrichCountersMap(byBucket, duration),
-		ByFacet:  enrichCountersMap(byFacet, duration),
+		Totals:   enrichGroup(total, duration),
+		BySource: enrichGroupMap(byBucket, duration),
+		ByFacet:  enrichGroupMap(byFacet, duration),
 		Notes: []string{
 			"These are telemetry sizing inputs for a quote, not a price.",
 			"Monthly GB projections assume the capture window is representative.",
+			"Metrics, logs, and traces are counted separately.",
 			"Telemetry payloads are decoded for counting and discarded; this app is not a datastore.",
 		},
 	}
@@ -243,19 +237,19 @@ func (m *Meter) facetValue(labels map[string]string) string {
 	return value
 }
 
-func (m *Meter) bucketCountersLocked(name string) *Counters {
+func (m *Meter) bucketCountersLocked(name string) *counters {
 	c, ok := m.byBucket[name]
 	if !ok {
-		c = &Counters{}
+		c = &counters{}
 		m.byBucket[name] = c
 	}
 	return c
 }
 
-func (m *Meter) facetCountersLocked(name string) *Counters {
+func (m *Meter) facetCountersLocked(name string) *counters {
 	c, ok := m.byFacet[name]
 	if !ok {
-		c = &Counters{}
+		c = &counters{}
 		m.byFacet[name] = c
 	}
 	return c
@@ -286,16 +280,16 @@ func (m *Meter) purgeLocked(now time.Time) {
 		}
 	}
 	for _, c := range m.byBucket {
-		c.ActiveSeries = 0
+		c.metrics.ActiveSeries = 0
 	}
 	for _, c := range m.byFacet {
-		c.ActiveSeries = 0
+		c.metrics.ActiveSeries = 0
 	}
 	for hash := range m.seriesLastSeen {
 		meta := m.seriesMeta[hash]
-		m.bucketCountersLocked(meta.Bucket).ActiveSeries++
+		m.bucketCountersLocked(meta.Bucket).metrics.ActiveSeries++
 		if meta.Facet != "" {
-			m.facetCountersLocked(meta.Facet).ActiveSeries++
+			m.facetCountersLocked(meta.Facet).metrics.ActiveSeries++
 		}
 	}
 }

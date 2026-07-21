@@ -5,11 +5,11 @@ import "time"
 const secondsPerMonth = 30 * 24 * 60 * 60
 
 type Report struct {
-	Capture  CaptureInfo               `json:"capture"`
-	Totals   ReportCounters            `json:"totals"`
-	BySource map[string]ReportCounters `json:"by_source"`
-	ByFacet  map[string]ReportCounters `json:"by_facet,omitempty"`
-	Notes    []string                  `json:"notes"`
+	Capture  CaptureInfo            `json:"capture"`
+	Totals   SignalGroup            `json:"totals"`
+	BySource map[string]SignalGroup `json:"by_source"`
+	ByFacet  map[string]SignalGroup `json:"by_facet,omitempty"`
+	Notes    []string               `json:"notes"`
 }
 
 type CaptureInfo struct {
@@ -19,35 +19,72 @@ type CaptureInfo struct {
 	Seconds   float64   `json:"seconds"`
 }
 
-type ReportCounters struct {
-	Counters
+// SignalGroup holds quote-input counters split by telemetry signal.
+type SignalGroup struct {
+	Metrics MetricsCounters `json:"metrics"`
+	Logs    LogsCounters    `json:"logs"`
+	Traces  TracesCounters  `json:"traces"`
+}
+
+type MetricsCounters struct {
+	ActiveSeries     int64   `json:"active_series,omitempty"`
+	Samples          int64   `json:"samples,omitempty"`
+	Requests         int64   `json:"requests,omitempty"`
 	SamplesPerSecond float64 `json:"samples_per_second,omitempty"`
 	ProjectedDPM     float64 `json:"projected_dpm,omitempty"`
+}
+
+type LogsCounters struct {
+	Lines            int64   `json:"lines,omitempty"`
+	Bytes            int64   `json:"bytes,omitempty"`
+	Requests         int64   `json:"requests,omitempty"`
 	BytesPerSecond   float64 `json:"bytes_per_second,omitempty"`
 	ProjectedGBMonth float64 `json:"projected_gb_month,omitempty"`
 }
 
-func enrichCounters(c Counters, d time.Duration) ReportCounters {
+type TracesCounters struct {
+	Spans            int64   `json:"spans,omitempty"`
+	Bytes            int64   `json:"bytes,omitempty"`
+	Requests         int64   `json:"requests,omitempty"`
+	BytesPerSecond   float64 `json:"bytes_per_second,omitempty"`
+	ProjectedGBMonth float64 `json:"projected_gb_month,omitempty"`
+}
+
+type counters struct {
+	metrics MetricsCounters
+	logs    LogsCounters
+	traces  TracesCounters
+}
+
+func enrichGroup(c counters, d time.Duration) SignalGroup {
 	seconds := d.Seconds()
-	out := ReportCounters{Counters: c}
+	out := SignalGroup{
+		Metrics: c.metrics,
+		Logs:    c.logs,
+		Traces:  c.traces,
+	}
 	if seconds <= 0 {
 		return out
 	}
-	if c.Samples > 0 {
-		out.SamplesPerSecond = float64(c.Samples) / seconds
-		out.ProjectedDPM = out.SamplesPerSecond * 60
+	if c.metrics.Samples > 0 {
+		out.Metrics.SamplesPerSecond = float64(c.metrics.Samples) / seconds
+		out.Metrics.ProjectedDPM = out.Metrics.SamplesPerSecond * 60
 	}
-	if c.Bytes > 0 {
-		out.BytesPerSecond = float64(c.Bytes) / seconds
-		out.ProjectedGBMonth = (out.BytesPerSecond * secondsPerMonth) / 1_000_000_000
+	if c.logs.Bytes > 0 {
+		out.Logs.BytesPerSecond = float64(c.logs.Bytes) / seconds
+		out.Logs.ProjectedGBMonth = (out.Logs.BytesPerSecond * secondsPerMonth) / 1_000_000_000
+	}
+	if c.traces.Bytes > 0 {
+		out.Traces.BytesPerSecond = float64(c.traces.Bytes) / seconds
+		out.Traces.ProjectedGBMonth = (out.Traces.BytesPerSecond * secondsPerMonth) / 1_000_000_000
 	}
 	return out
 }
 
-func enrichCountersMap(in map[string]Counters, d time.Duration) map[string]ReportCounters {
-	out := make(map[string]ReportCounters, len(in))
+func enrichGroupMap(in map[string]*counters, d time.Duration) map[string]SignalGroup {
+	out := make(map[string]SignalGroup, len(in))
 	for k, v := range in {
-		out[k] = enrichCounters(v, d)
+		out[k] = enrichGroup(*v, d)
 	}
 	return out
 }

@@ -19,16 +19,16 @@ func TestMetricsSourceBucketsAndFacet(t *testing.T) {
 	})
 
 	report := m.Snapshot()
-	if report.Totals.ActiveSeries != 2 {
-		t.Fatalf("active series = %d, want 2", report.Totals.ActiveSeries)
+	if report.Totals.Metrics.ActiveSeries != 2 {
+		t.Fatalf("active series = %d, want 2", report.Totals.Metrics.ActiveSeries)
 	}
-	if got := report.BySource["node_infra"].Samples; got != 2 {
+	if got := report.BySource["node_infra"].Metrics.Samples; got != 2 {
 		t.Fatalf("node_infra samples = %d, want 2", got)
 	}
-	if got := report.BySource["apps"].Samples; got != 3 {
+	if got := report.BySource["apps"].Metrics.Samples; got != 3 {
 		t.Fatalf("apps samples = %d, want 3", got)
 	}
-	if got := report.ByFacet["shop"].Samples; got != 3 {
+	if got := report.ByFacet["shop"].Metrics.Samples; got != 3 {
 		t.Fatalf("shop facet samples = %d, want 3", got)
 	}
 }
@@ -45,20 +45,23 @@ func TestHADedupStripsReplica(t *testing.T) {
 	m.ObserveMetrics([]SeriesPoint{{Labels: labelsB, Samples: 1}})
 
 	report := m.Snapshot()
-	if report.Totals.ActiveSeries != 1 {
-		t.Fatalf("active series = %d, want 1 after HA dedup", report.Totals.ActiveSeries)
+	if report.Totals.Metrics.ActiveSeries != 1 {
+		t.Fatalf("active series = %d, want 1 after HA dedup", report.Totals.Metrics.ActiveSeries)
 	}
-	if report.Totals.Samples != 1 {
-		t.Fatalf("samples = %d, want 1 after non-leader replica drop", report.Totals.Samples)
+	if report.Totals.Metrics.Samples != 1 {
+		t.Fatalf("samples = %d, want 1 after non-leader replica drop", report.Totals.Metrics.Samples)
 	}
 }
 
-func TestLogsAndTracesAccumulateBytes(t *testing.T) {
+func TestLogsAndTracesSplitBySignal(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Facet.Enabled = true
 	cfg.Facet.Label = "namespace"
 	m := New(cfg)
 
+	m.ObserveMetrics([]SeriesPoint{
+		{Labels: map[string]string{"__name__": "up", "service.name": "checkout", "namespace": "shop"}, Samples: 4},
+	})
 	m.ObserveLogs(LogBatch{
 		Labels: map[string]string{"job": "node-exporter", "namespace": "monitoring"},
 		Lines:  2,
@@ -71,23 +74,30 @@ func TestLogsAndTracesAccumulateBytes(t *testing.T) {
 	})
 
 	report := m.Snapshot()
-	if report.Totals.Lines != 2 {
-		t.Fatalf("lines = %d, want 2", report.Totals.Lines)
+	if report.Totals.Metrics.ActiveSeries != 1 || report.Totals.Metrics.Samples != 4 {
+		t.Fatalf("metrics totals = %#v", report.Totals.Metrics)
 	}
-	if report.Totals.Spans != 3 {
-		t.Fatalf("spans = %d, want 3", report.Totals.Spans)
+	if report.Totals.Logs.Lines != 2 || report.Totals.Logs.Bytes != 100 {
+		t.Fatalf("logs totals = %#v", report.Totals.Logs)
 	}
-	if report.Totals.Bytes != 350 {
-		t.Fatalf("bytes = %d, want 350 (logs+traces blended today)", report.Totals.Bytes)
+	if report.Totals.Traces.Spans != 3 || report.Totals.Traces.Bytes != 250 {
+		t.Fatalf("traces totals = %#v", report.Totals.Traces)
 	}
-	if report.BySource["node_infra"].Bytes != 100 {
-		t.Fatalf("node_infra bytes = %d, want 100", report.BySource["node_infra"].Bytes)
+	if report.Totals.Logs.ProjectedGBMonth <= 0 || report.Totals.Traces.ProjectedGBMonth <= 0 {
+		t.Fatal("expected distinct log and trace GB projections")
 	}
-	if report.BySource["apps"].Bytes != 250 {
-		t.Fatalf("apps bytes = %d, want 250", report.BySource["apps"].Bytes)
+	if report.Totals.Logs.ProjectedGBMonth == report.Totals.Traces.ProjectedGBMonth {
+		t.Fatalf("log and trace projections should differ: logs=%v traces=%v",
+			report.Totals.Logs.ProjectedGBMonth, report.Totals.Traces.ProjectedGBMonth)
 	}
-	if report.Totals.ProjectedGBMonth <= 0 {
-		t.Fatal("expected projected_gb_month > 0")
+	if report.BySource["node_infra"].Logs.Bytes != 100 {
+		t.Fatalf("node_infra logs bytes = %d, want 100", report.BySource["node_infra"].Logs.Bytes)
+	}
+	if report.BySource["apps"].Traces.Bytes != 250 {
+		t.Fatalf("apps traces bytes = %d, want 250", report.BySource["apps"].Traces.Bytes)
+	}
+	if report.BySource["apps"].Metrics.Samples != 4 {
+		t.Fatalf("apps metrics samples = %d, want 4", report.BySource["apps"].Metrics.Samples)
 	}
 }
 
@@ -98,11 +108,11 @@ func TestIntegrationsAndUnclassifiedBuckets(t *testing.T) {
 		{Labels: map[string]string{"__name__": "custom_metric"}, Samples: 1},
 	})
 	report := m.Snapshot()
-	if report.BySource["integrations"].Samples != 1 {
-		t.Fatalf("integrations samples = %d, want 1", report.BySource["integrations"].Samples)
+	if report.BySource["integrations"].Metrics.Samples != 1 {
+		t.Fatalf("integrations samples = %d, want 1", report.BySource["integrations"].Metrics.Samples)
 	}
-	if report.BySource["unclassified"].Samples != 1 {
-		t.Fatalf("unclassified samples = %d, want 1", report.BySource["unclassified"].Samples)
+	if report.BySource["unclassified"].Metrics.Samples != 1 {
+		t.Fatalf("unclassified samples = %d, want 1", report.BySource["unclassified"].Metrics.Samples)
 	}
 }
 
@@ -120,8 +130,8 @@ func TestFacetOverflowUsesOther(t *testing.T) {
 	if _, ok := report.ByFacet["a"]; !ok {
 		t.Fatal("expected facet a")
 	}
-	if report.ByFacet["__other__"].Bytes != 20 {
-		t.Fatalf("__other__ bytes = %d, want 20", report.ByFacet["__other__"].Bytes)
+	if report.ByFacet["__other__"].Logs.Bytes != 20 {
+		t.Fatalf("__other__ bytes = %d, want 20", report.ByFacet["__other__"].Logs.Bytes)
 	}
 }
 
@@ -131,11 +141,11 @@ func TestActiveSeriesPurge(t *testing.T) {
 	m := New(cfg)
 
 	m.ObserveMetrics([]SeriesPoint{{Labels: map[string]string{"__name__": "up", "job": "app"}, Samples: 1}})
-	if m.Snapshot().Totals.ActiveSeries != 1 {
+	if m.Snapshot().Totals.Metrics.ActiveSeries != 1 {
 		t.Fatal("expected 1 active series")
 	}
 	time.Sleep(25 * time.Millisecond)
-	if got := m.Snapshot().Totals.ActiveSeries; got != 0 {
+	if got := m.Snapshot().Totals.Metrics.ActiveSeries; got != 0 {
 		t.Fatalf("active series after idle = %d, want 0", got)
 	}
 }
@@ -176,17 +186,19 @@ func TestLoadConfigRejectsBadRegex(t *testing.T) {
 }
 
 func TestReportProjectionMath(t *testing.T) {
-	c := Counters{Samples: 60, Bytes: 1_000_000_000}
-	out := enrichCounters(c, time.Minute)
-	if out.SamplesPerSecond != 1 {
-		t.Fatalf("samples/s = %v, want 1", out.SamplesPerSecond)
+	c := counters{
+		metrics: MetricsCounters{Samples: 60},
+		logs:    LogsCounters{Bytes: 1_000_000_000},
 	}
-	if out.ProjectedDPM != 60 {
-		t.Fatalf("dpm = %v, want 60", out.ProjectedDPM)
+	out := enrichGroup(c, time.Minute)
+	if out.Metrics.SamplesPerSecond != 1 {
+		t.Fatalf("samples/s = %v, want 1", out.Metrics.SamplesPerSecond)
 	}
-	// 1 GB in 60s → ~1 GB/s * secondsPerMonth
+	if out.Metrics.ProjectedDPM != 60 {
+		t.Fatalf("dpm = %v, want 60", out.Metrics.ProjectedDPM)
+	}
 	wantGB := (1_000_000_000.0 / 60.0 * secondsPerMonth) / 1_000_000_000
-	if out.ProjectedGBMonth < wantGB*0.99 || out.ProjectedGBMonth > wantGB*1.01 {
-		t.Fatalf("projected_gb_month = %v, want ~%v", out.ProjectedGBMonth, wantGB)
+	if out.Logs.ProjectedGBMonth < wantGB*0.99 || out.Logs.ProjectedGBMonth > wantGB*1.01 {
+		t.Fatalf("projected_gb_month = %v, want ~%v", out.Logs.ProjectedGBMonth, wantGB)
 	}
 }

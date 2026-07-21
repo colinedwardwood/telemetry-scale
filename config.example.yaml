@@ -4,6 +4,12 @@ active_series_window: 20m
 max_body_bytes: 16777216 # 16 MiB
 enable_ha_dedup: true
 
+# Optional: periodically dump /report JSON for long captures (default off).
+# checkpoint:
+#   enabled: true
+#   interval: 5m
+#   path: ./telemetry-scale-checkpoint.json
+
 facet:
   enabled: true
   label: namespace

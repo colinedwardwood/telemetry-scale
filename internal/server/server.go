@@ -50,7 +50,10 @@ func (s *Server) Handler() http.Handler {
 }
 
 func (s *Server) GRPCServer() *grpc.Server {
-	gs := grpc.NewServer()
+	gs := grpc.NewServer(
+		grpc.MaxRecvMsgSize(int(s.maxBodyBytes)),
+		grpc.MaxSendMsgSize(4<<20),
+	)
 	pmetricotlp.RegisterGRPCServer(gs, &metricsGRPC{meter: s.meter})
 	plogotlp.RegisterGRPCServer(gs, &logsGRPC{meter: s.meter})
 	ptraceotlp.RegisterGRPCServer(gs, &tracesGRPC{meter: s.meter})

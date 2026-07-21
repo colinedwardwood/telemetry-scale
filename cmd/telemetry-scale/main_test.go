@@ -25,3 +25,12 @@ func TestFetchReport(t *testing.T) {
 		t.Fatalf("expected report JSON, got %s", body)
 	}
 }
+
+func TestFetchReportRejectsNonHTTPScheme(t *testing.T) {
+	if _, err := fetchReport("file:///etc/passwd"); err == nil {
+		t.Fatal("expected scheme error")
+	}
+	if _, err := fetchReport("ftp://example.com"); err == nil {
+		t.Fatal("expected scheme error")
+	}
+}

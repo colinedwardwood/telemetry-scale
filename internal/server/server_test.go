@@ -1,0 +1,284 @@
+package server
+
+import (
+	"bytes"
+	"compress/gzip"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/colin/telemetry-scale/internal/meter"
+	"github.com/golang/snappy"
+	"github.com/prometheus/prometheus/prompb"
+	"go.opentelemetry.io/collector/pdata/pcommon"
+	"go.opentelemetry.io/collector/pdata/plog"
+	"go.opentelemetry.io/collector/pdata/plog/plogotlp"
+	"go.opentelemetry.io/collector/pdata/pmetric"
+	"go.opentelemetry.io/collector/pdata/pmetric/pmetricotlp"
+	"go.opentelemetry.io/collector/pdata/ptrace"
+	"go.opentelemetry.io/collector/pdata/ptrace/ptraceotlp"
+	"google.golang.org/protobuf/encoding/protowire"
+)
+
+func TestReadyAndReport(t *testing.T) {
+	s := New(meter.New(meter.DefaultConfig()))
+	ts := httptest.NewServer(s.Handler())
+	t.Cleanup(ts.Close)
+
+	resp, err := http.Get(ts.URL + "/ready")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("ready status = %d", resp.StatusCode)
+	}
+
+	resp, err = http.Get(ts.URL + "/report")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("report status = %d", resp.StatusCode)
+	}
+	var report meter.Report
+	if err := json.NewDecoder(resp.Body).Decode(&report); err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Notes) == 0 {
+		t.Fatal("expected report notes")
+	}
+}
+
+func TestRemoteWriteV1(t *testing.T) {
+	m := meter.New(meter.DefaultConfig())
+	s := New(m)
+	ts := httptest.NewServer(s.Handler())
+	t.Cleanup(ts.Close)
+
+	req := &prompb.WriteRequest{
+		Timeseries: []prompb.TimeSeries{{
+			Labels: []prompb.Label{
+				{Name: "__name__", Value: "up"},
+				{Name: "job", Value: "node-exporter"},
+			},
+			Samples: []prompb.Sample{{Value: 1, Timestamp: 1}},
+		}},
+	}
+	raw, err := req.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := snappy.Encode(nil, raw)
+	resp, err := http.Post(ts.URL+"/api/prom/push", "application/x-protobuf", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("status = %d body = %s", resp.StatusCode, b)
+	}
+	report := m.Snapshot()
+	if report.Totals.ActiveSeries != 1 || report.Totals.Samples != 1 {
+		t.Fatalf("unexpected metrics totals: series=%d samples=%d", report.Totals.ActiveSeries, report.Totals.Samples)
+	}
+	if report.BySource["node_infra"].Samples != 1 {
+		t.Fatalf("expected node_infra sample, got %#v", report.BySource)
+	}
+}
+
+func TestLokiJSONPush(t *testing.T) {
+	m := meter.New(meter.DefaultConfig())
+	s := New(m)
+	ts := httptest.NewServer(s.Handler())
+	t.Cleanup(ts.Close)
+
+	payload := `{"streams":[{"stream":{"job":"node-exporter","namespace":"monitoring"},"values":[["1","hello world"]]}]}`
+	resp, err := http.Post(ts.URL+"/loki/api/v1/push", "application/json", strings.NewReader(payload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("status = %d body = %s", resp.StatusCode, b)
+	}
+	report := m.Snapshot()
+	if report.Totals.Lines != 1 {
+		t.Fatalf("lines = %d, want 1", report.Totals.Lines)
+	}
+	if report.Totals.Bytes != int64(len("hello world")) {
+		t.Fatalf("bytes = %d, want %d", report.Totals.Bytes, len("hello world"))
+	}
+}
+
+func TestLokiProtobufPush(t *testing.T) {
+	m := meter.New(meter.DefaultConfig())
+	s := New(m)
+	ts := httptest.NewServer(s.Handler())
+	t.Cleanup(ts.Close)
+
+	raw := encodeLokiPushProto(`{job="integrations/mysql"}`, "line-one")
+	body := snappy.Encode(nil, raw)
+	resp, err := http.Post(ts.URL+"/loki/api/v1/push", "application/x-protobuf", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("status = %d body = %s", resp.StatusCode, b)
+	}
+	report := m.Snapshot()
+	if report.BySource["integrations"].Lines != 1 {
+		t.Fatalf("expected integrations line, got %#v", report.BySource)
+	}
+}
+
+func TestOTLPMetricsLogsTraces(t *testing.T) {
+	m := meter.New(meter.DefaultConfig())
+	s := New(m)
+	ts := httptest.NewServer(s.Handler())
+	t.Cleanup(ts.Close)
+
+	// metrics
+	md := pmetric.NewMetrics()
+	rm := md.ResourceMetrics().AppendEmpty()
+	rm.Resource().Attributes().PutStr("service.name", "checkout")
+	rm.Resource().Attributes().PutStr("k8s.namespace.name", "shop")
+	metric := rm.ScopeMetrics().AppendEmpty().Metrics().AppendEmpty()
+	metric.SetName("http.requests")
+	metric.SetEmptyGauge().DataPoints().AppendEmpty().SetDoubleValue(1)
+	metricsReq := pmetricotlp.NewExportRequestFromMetrics(md)
+	metricsBody, err := metricsReq.MarshalProto()
+	if err != nil {
+		t.Fatal(err)
+	}
+	postProto(t, ts.URL+"/otlp/v1/metrics", metricsBody)
+
+	// logs
+	ld := plog.NewLogs()
+	rl := ld.ResourceLogs().AppendEmpty()
+	rl.Resource().Attributes().PutStr("service.name", "checkout")
+	rec := rl.ScopeLogs().AppendEmpty().LogRecords().AppendEmpty()
+	rec.Body().SetStr("app log")
+	logsReq := plogotlp.NewExportRequestFromLogs(ld)
+	logsBody, err := logsReq.MarshalProto()
+	if err != nil {
+		t.Fatal(err)
+	}
+	postProto(t, ts.URL+"/otlp/v1/logs", logsBody)
+
+	// traces
+	td := ptrace.NewTraces()
+	rs := td.ResourceSpans().AppendEmpty()
+	rs.Resource().Attributes().PutStr("service.name", "checkout")
+	span := rs.ScopeSpans().AppendEmpty().Spans().AppendEmpty()
+	span.SetName("GET /")
+	span.SetTraceID(pcommon.TraceID{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16})
+	span.SetSpanID(pcommon.SpanID{1, 2, 3, 4, 5, 6, 7, 8})
+	tracesReq := ptraceotlp.NewExportRequestFromTraces(td)
+	tracesBody, err := tracesReq.MarshalProto()
+	if err != nil {
+		t.Fatal(err)
+	}
+	postProto(t, ts.URL+"/otlp/v1/traces", tracesBody)
+
+	report := m.Snapshot()
+	if report.Totals.ActiveSeries < 1 {
+		t.Fatalf("expected metrics series, got %d", report.Totals.ActiveSeries)
+	}
+	if report.Totals.Lines < 1 {
+		t.Fatalf("expected log lines, got %d", report.Totals.Lines)
+	}
+	if report.Totals.Spans < 1 {
+		t.Fatalf("expected spans, got %d", report.Totals.Spans)
+	}
+	if report.BySource["apps"].ActiveSeries < 1 && report.BySource["apps"].Lines < 1 && report.BySource["apps"].Spans < 1 {
+		t.Fatalf("expected apps attribution, got %#v", report.BySource["apps"])
+	}
+}
+
+func TestGzipLokiJSON(t *testing.T) {
+	m := meter.New(meter.DefaultConfig())
+	s := New(m)
+	ts := httptest.NewServer(s.Handler())
+	t.Cleanup(ts.Close)
+
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	_, _ = gz.Write([]byte(`{"streams":[{"stream":{"job":"app","service":"api"},"values":[["1","gzipped"]]}]}`))
+	_ = gz.Close()
+
+	req, err := http.NewRequest(http.MethodPost, ts.URL+"/loki/api/v1/push", &buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Encoding", "gzip")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("status = %d body = %s", resp.StatusCode, b)
+	}
+	if m.Snapshot().Totals.Lines != 1 {
+		t.Fatal("expected one gzipped log line")
+	}
+}
+
+func TestMethodNotAllowed(t *testing.T) {
+	s := New(meter.New(meter.DefaultConfig()))
+	ts := httptest.NewServer(s.Handler())
+	t.Cleanup(ts.Close)
+
+	resp, err := http.Get(ts.URL + "/api/prom/push")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+}
+
+func postProto(t *testing.T, url string, body []byte) {
+	t.Helper()
+	resp, err := http.Post(url, "application/x-protobuf", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("%s status = %d body = %s", url, resp.StatusCode, b)
+	}
+}
+
+func encodeLokiPushProto(labels, line string) []byte {
+	// PushRequest { repeated Stream streams = 1 }
+	// Stream { string labels = 1; repeated Entry entries = 2 }
+	// Entry { string line = 2 }
+	var entry []byte
+	entry = protowire.AppendTag(entry, 2, protowire.BytesType)
+	entry = protowire.AppendString(entry, line)
+
+	var stream []byte
+	stream = protowire.AppendTag(stream, 1, protowire.BytesType)
+	stream = protowire.AppendString(stream, labels)
+	stream = protowire.AppendTag(stream, 2, protowire.BytesType)
+	stream = protowire.AppendBytes(stream, entry)
+
+	var req []byte
+	req = protowire.AppendTag(req, 1, protowire.BytesType)
+	req = protowire.AppendBytes(req, stream)
+	return req
+}

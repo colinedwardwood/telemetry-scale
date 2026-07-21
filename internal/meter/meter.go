@@ -192,6 +192,7 @@ func (m *Meter) Snapshot() Report {
 			"These are telemetry sizing inputs for a quote, not a price.",
 			"Monthly GB projections assume the capture window is representative.",
 			"Metrics, logs, and traces are counted separately.",
+			"For classic/native/exponential histograms, each histogram datapoint contributes its bucket count toward samples (minimum 1). Series identity is still one series per metric+label set.",
 			"Telemetry payloads are decoded for counting and discarded; this app is not a datastore.",
 		},
 	}

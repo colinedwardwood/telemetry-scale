@@ -24,7 +24,12 @@ type Meter struct {
 	total          counters
 	byBucket       map[string]*counters
 	byFacet        map[string]*counters
-	haLeaders      map[string]string
+	haLeaders      map[string]haLeader
+}
+
+type haLeader struct {
+	replica  string
+	lastSeen time.Time
 }
 
 type seriesMeta struct {
@@ -66,7 +71,7 @@ func New(cfg Config) (*Meter, error) {
 		seriesMeta:     map[uint64]seriesMeta{},
 		byBucket:       byBucket,
 		byFacet:        map[string]*counters{},
-		haLeaders:      map[string]string{},
+		haLeaders:      map[string]haLeader{},
 	}, nil
 }
 
@@ -80,7 +85,7 @@ func (m *Meter) ObserveMetrics(points []SeriesPoint) {
 	m.total.metrics.Requests++
 	for _, p := range points {
 		labels := normalizeLabels(p.Labels)
-		if m.cfg.EnableHADedup && !m.acceptHALocked(labels) {
+		if m.cfg.EnableHADedup && !m.acceptHALocked(labels, now) {
 			continue
 		}
 
@@ -264,7 +269,7 @@ func (m *Meter) facetCountersLocked(name string) *counters {
 	return c
 }
 
-func (m *Meter) acceptHALocked(labels map[string]string) bool {
+func (m *Meter) acceptHALocked(labels map[string]string, now time.Time) bool {
 	cluster := labels["cluster"]
 	replica := labels["__replica__"]
 	if cluster == "" || replica == "" {
@@ -274,10 +279,15 @@ func (m *Meter) acceptHALocked(labels map[string]string) bool {
 	key := labels["tenant"] + "/" + cluster
 	leader, ok := m.haLeaders[key]
 	if !ok {
-		m.haLeaders[key] = replica
+		m.haLeaders[key] = haLeader{replica: replica, lastSeen: now}
 		return true
 	}
-	return leader == replica
+	if leader.replica == replica {
+		leader.lastSeen = now
+		m.haLeaders[key] = leader
+		return true
+	}
+	return false
 }
 
 func (m *Meter) purgeLocked(now time.Time) {
@@ -286,6 +296,11 @@ func (m *Meter) purgeLocked(now time.Time) {
 		if lastSeen.Before(cutoff) {
 			delete(m.seriesLastSeen, hash)
 			delete(m.seriesMeta, hash)
+		}
+	}
+	for key, leader := range m.haLeaders {
+		if leader.lastSeen.Before(cutoff) {
+			delete(m.haLeaders, key)
 		}
 	}
 	for _, c := range m.byBucket {

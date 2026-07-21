@@ -87,6 +87,44 @@ func TestHADedupStripsReplica(t *testing.T) {
 	}
 }
 
+func TestHALeadersExpireWithWindow(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.EnableHADedup = true
+	cfg.ActiveSeriesWindow = 20 * time.Millisecond
+	m := mustNew(t, cfg)
+
+	m.ObserveMetrics([]SeriesPoint{{
+		Labels:  map[string]string{"__name__": "up", "job": "app", "cluster": "prod", "__replica__": "a", "tenant": "t1"},
+		Samples: 1,
+	}})
+	m.mu.Lock()
+	if len(m.haLeaders) != 1 {
+		m.mu.Unlock()
+		t.Fatalf("haLeaders = %d, want 1", len(m.haLeaders))
+	}
+	m.mu.Unlock()
+
+	time.Sleep(40 * time.Millisecond)
+	_ = m.Snapshot() // triggers purge
+
+	m.mu.Lock()
+	n := len(m.haLeaders)
+	m.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("haLeaders after window = %d, want 0", n)
+	}
+
+	// After expiry, a different replica can become leader.
+	m.ObserveMetrics([]SeriesPoint{{
+		Labels:  map[string]string{"__name__": "up", "job": "app", "cluster": "prod", "__replica__": "b", "tenant": "t1"},
+		Samples: 1,
+	}})
+	report := m.Snapshot()
+	if report.Totals.Metrics.Samples < 1 {
+		t.Fatalf("expected samples after leader expiry, got %#v", report.Totals.Metrics)
+	}
+}
+
 func TestLogsAndTracesSplitBySignal(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Facet.Enabled = true

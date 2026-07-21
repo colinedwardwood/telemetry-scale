@@ -20,6 +20,10 @@ OTLP metrics are counted after a lightweight Prometheus-style mapping:
 
 This approximates what a Prometheus backend would store so active-series estimates are meaningful.
 
+### Histogram counting
+
+Classic, native, and exponential histogram datapoints contribute their **bucket count** toward `samples` (minimum 1). Active series still count as one series per metric name + label set. This is a sizing approximation, not Grafana Cloud billable-series math.
+
 ## Run
 
 ```sh

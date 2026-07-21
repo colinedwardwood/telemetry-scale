@@ -49,22 +49,26 @@ func DefaultConfig() Config {
 		Facet:              FacetConfig{Enabled: false, Label: "namespace", TopN: 50, Deny: []string{"pod", "pod_name", "instance", "container_id"}},
 		Buckets: []BucketConfig{
 			{Name: "node_infra", Matchers: []LabelMatcher{
-				{Label: "job", Regex: "^(node-exporter|node|cadvisor)$"},
-				{Label: "__name__", Regex: "^node_"},
+				{Label: "job", Regex: "^(node-exporter|node|nodelocaldns|cadvisor|node-exporter/.*)$"},
+				{Label: "__name__", Regex: "^(node_|cadvisor_|container_cpu_|container_memory_|container_network_)"},
+				{Label: "job", Regex: ".*(node-exporter|cadvisor).*"},
 			}},
 			{Name: "k8s_control", Matchers: []LabelMatcher{
-				{Label: "job", Regex: "^kube-.*"},
-				{Label: "namespace", Regex: "^(kube-system|monitoring)$"},
-				{Label: "k8s.namespace.name", Regex: "^(kube-system|monitoring)$"},
+				{Label: "job", Regex: "^(kube-.*|kubernetes-.*|apiserver|kubelet|kube-state-metrics|coredns|etcd)$"},
+				{Label: "namespace", Regex: "^(kube-system|kube-public|kube-node-lease|monitoring|observability|cattle-.*)$"},
+				{Label: "k8s.namespace.name", Regex: "^(kube-system|kube-public|kube-node-lease|monitoring|observability|cattle-.*)$"},
+				{Label: "__name__", Regex: "^(kube_|apiserver_|etcd_|coredns_|container_)"},
 			}},
 			{Name: "integrations", Matchers: []LabelMatcher{
-				{Label: "job", Regex: "^integrations/.*"},
+				{Label: "job", Regex: "^(integrations/.*|grafana-agent|alloy)$"},
+				{Label: "job", Regex: "^integration-.*"},
 			}},
 			{Name: "apps", Matchers: []LabelMatcher{
 				{Label: "service", Exists: true},
 				{Label: "service_name", Exists: true},
 				{Label: "service.name", Exists: true},
 				{Label: "app", Exists: true},
+				{Label: "app.kubernetes.io/name", Exists: true},
 			}},
 			{Name: "unclassified"},
 		},

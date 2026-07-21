@@ -8,6 +8,29 @@ import (
 	"time"
 )
 
+func TestExpandedDefaultMatchers(t *testing.T) {
+	cases := []struct {
+		labels map[string]string
+		want   string
+	}{
+		{map[string]string{"job": "kube-state-metrics"}, "k8s_control"},
+		{map[string]string{"job": "coredns"}, "k8s_control"},
+		{map[string]string{"__name__": "kube_pod_info"}, "k8s_control"},
+		{map[string]string{"job": "integrations/postgres"}, "integrations"},
+		{map[string]string{"job": "alloy"}, "integrations"},
+		{map[string]string{"app.kubernetes.io/name": "checkout"}, "apps"},
+		{map[string]string{"__name__": "container_memory_working_set_bytes", "job": "cadvisor"}, "node_infra"},
+	}
+	for _, tc := range cases {
+		m := New(DefaultConfig())
+		m.ObserveMetrics([]SeriesPoint{{Labels: tc.labels, Samples: 1}})
+		report := m.Snapshot()
+		if report.BySource[tc.want].Metrics.Samples != 1 {
+			t.Fatalf("labels %#v: want bucket %s samples=1, got %#v", tc.labels, tc.want, report.BySource)
+		}
+	}
+}
+
 func TestMetricsSourceBucketsAndFacet(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Facet.Enabled = true

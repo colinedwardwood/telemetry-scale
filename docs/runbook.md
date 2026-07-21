@@ -61,3 +61,17 @@ set +a
 
 Instrumentation and Alloy pipelines should remain unchanged.
 
+## Matcher cookbook
+
+Buckets are exclusive and evaluated in order. Defaults cover common Alloy/Kubernetes estates:
+
+| Bucket | Typical jobs / signals |
+|---|---|
+| `node_infra` | `node-exporter`, `cadvisor`, `node_*` / container resource metrics |
+| `k8s_control` | `kube-state-metrics`, `kubelet`, `coredns`, `kube-system` / `monitoring` namespaces |
+| `integrations` | `integrations/*`, `alloy`, `grafana-agent` |
+| `apps` | presence of `service` / `service.name` / `app` / `app.kubernetes.io/name` |
+| `unclassified` | everything else |
+
+Override matchers in YAML when a customer's label conventions differ. Prefer low-cardinality labels; never facet on `pod` / `instance`.
+

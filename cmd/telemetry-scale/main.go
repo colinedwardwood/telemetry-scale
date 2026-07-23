@@ -63,6 +63,7 @@ func runServe(args []string) int {
 		"ui_listen", cfg.UIListen,
 		"enable_ha_dedup", cfg.EnableHADedup,
 		"active_series_window", cfg.ActiveSeriesWindow.String(),
+		"purge_interval", cfg.PurgeInterval.String(),
 		"max_body_bytes", cfg.MaxBodyBytes,
 		"facet_enabled", cfg.Facet.Enabled,
 		"facet_label", cfg.Facet.Label,
@@ -78,6 +79,11 @@ func runServe(args []string) int {
 		slog.Error("invalid config", "err", err)
 		return 1
 	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go m.RunPurge(ctx)
+
 	s := server.NewWithLimits(m, cfg.MaxBodyBytes)
 	httpServer := &http.Server{
 		Addr:              cfg.Listen,
@@ -101,8 +107,6 @@ func runServe(args []string) int {
 		}
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	if cfg.Checkpoint.Enabled {
 		interval := cfg.Checkpoint.Interval
 		if interval <= 0 {

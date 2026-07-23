@@ -2,6 +2,7 @@ listen: ":4318"
 grpc_listen: ":4317"
 ui_listen: ":12355" # set to "" to disable the live UI
 active_series_window: 20m
+# purge_interval: 5s   # default: active_series_window/60, capped at 5s
 max_body_bytes: 16777216 # 16 MiB
 enable_ha_dedup: true
 

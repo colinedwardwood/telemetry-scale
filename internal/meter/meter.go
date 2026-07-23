@@ -1,6 +1,7 @@
 package meter
 
 import (
+	"context"
 	"hash/fnv"
 	"sort"
 	"strings"
@@ -75,12 +76,36 @@ func New(cfg Config) (*Meter, error) {
 	}, nil
 }
 
+// RunPurge expires stale active series and HA leaders on cfg.PurgeInterval until
+// ctx is cancelled. Call from the process owner (same pattern as checkpoints).
+func (m *Meter) RunPurge(ctx context.Context) {
+	interval := m.cfg.PurgeInterval
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			m.Purge()
+		}
+	}
+}
+
+// Purge expires stale active series and HA leaders. Tests may call it after
+// advancing last-seen timestamps past ActiveSeriesWindow.
+func (m *Meter) Purge() {
+	now := time.Now()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.purgeLocked(now)
+}
+
 func (m *Meter) ObserveMetrics(points []SeriesPoint) {
 	now := time.Now()
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.purgeLocked(now)
 
 	m.total.metrics.Requests++
 	for _, p := range points {
@@ -117,7 +142,6 @@ func (m *Meter) ObserveMetrics(points []SeriesPoint) {
 			fc.metrics.Samples += samples
 		}
 	}
-	m.total.metrics.ActiveSeries = int64(len(m.seriesLastSeen))
 }
 
 func (m *Meter) ObserveLogs(batch LogBatch) {
@@ -169,11 +193,9 @@ func (m *Meter) ObserveTraces(batch TraceBatch) {
 func (m *Meter) Snapshot() Report {
 	now := time.Now()
 
-	m.mu.Lock()
-	m.purgeLocked(now)
-	m.total.metrics.ActiveSeries = int64(len(m.seriesLastSeen))
-
+	m.mu.RLock()
 	total := m.total
+	total.metrics.ActiveSeries = int64(len(m.seriesLastSeen))
 	byBucket := make(map[string]*counters, len(m.byBucket))
 	for k, v := range m.byBucket {
 		cp := *v
@@ -185,7 +207,7 @@ func (m *Meter) Snapshot() Report {
 		byFacet[k] = &cp
 	}
 	start := m.start
-	m.mu.Unlock()
+	m.mu.RUnlock()
 
 	duration := now.Sub(start)
 	confidence, confidenceNote := confidenceFor(duration)
@@ -303,6 +325,10 @@ func (m *Meter) purgeLocked(now time.Time) {
 			delete(m.haLeaders, key)
 		}
 	}
+	m.recountActiveSeriesLocked()
+}
+
+func (m *Meter) recountActiveSeriesLocked() {
 	for _, c := range m.byBucket {
 		c.metrics.ActiveSeries = 0
 	}

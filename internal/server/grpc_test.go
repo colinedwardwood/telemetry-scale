@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/colin/telemetry-scale/internal/meter"
 	"github.com/colin/telemetry-scale/internal/prompb"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
@@ -18,10 +19,10 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 )
 
-func TestOTLPGRPCExportSmoke(t *testing.T) {
+func startTestGRPC(t *testing.T, dialOpts ...grpc.DialOption) (*meter.Meter, *grpc.ClientConn, context.Context) {
+	t.Helper()
 	m := mustMeter(t)
-	s := New(m)
-	gs := s.GRPCServer()
+	gs := New(m).GRPCServer()
 
 	lis, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -34,12 +35,22 @@ func TestOTLPGRPCExportSmoke(t *testing.T) {
 	go func() { _ = gs.Serve(lis) }()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	conn, err := grpc.DialContext(ctx, lis.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithBlock())
+	t.Cleanup(cancel)
+
+	opts := append([]grpc.DialOption{
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithBlock(),
+	}, dialOpts...)
+	conn, err := grpc.DialContext(ctx, lis.Addr().String(), opts...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
+	return m, conn, ctx
+}
+
+func TestOTLPGRPCExportSmoke(t *testing.T) {
+	m, conn, ctx := startTestGRPC(t)
 
 	md := pmetric.NewMetrics()
 	rm := md.ResourceMetrics().AppendEmpty()
@@ -73,6 +84,25 @@ func TestOTLPGRPCExportSmoke(t *testing.T) {
 	report := m.Snapshot()
 	if report.Totals.Metrics.ActiveSeries < 1 || report.Totals.Logs.Lines < 1 || report.Totals.Traces.Spans < 1 {
 		t.Fatalf("expected gRPC ingest, got %#v", report.Totals)
+	}
+}
+
+func TestOTLPGRPCExportGzip(t *testing.T) {
+	m, conn, ctx := startTestGRPC(t, grpc.WithDefaultCallOptions(grpc.UseCompressor("gzip")))
+
+	td := ptrace.NewTraces()
+	rs := td.ResourceSpans().AppendEmpty()
+	rs.Resource().Attributes().PutStr("service.name", "morra-game")
+	rs.Resource().Attributes().PutStr("k8s.namespace.name", "morra")
+	span := rs.ScopeSpans().AppendEmpty().Spans().AppendEmpty()
+	span.SetName("PlayRound")
+	span.SetTraceID(pcommon.TraceID{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16})
+	span.SetSpanID(pcommon.SpanID{1, 2, 3, 4, 5, 6, 7, 8})
+	if _, err := ptraceotlp.NewGRPCClient(conn).Export(ctx, ptraceotlp.NewExportRequestFromTraces(td)); err != nil {
+		t.Fatalf("gzip traces export: %v", err)
+	}
+	if got := m.Snapshot().Totals.Traces.Spans; got < 1 {
+		t.Fatalf("expected gzip-compressed spans, got %d", got)
 	}
 }
 

@@ -16,6 +16,7 @@ type Config struct {
 	GRPCListen         string           `yaml:"grpc_listen"`
 	UIListen           string           `yaml:"ui_listen"`
 	ActiveSeriesWindow time.Duration    `yaml:"active_series_window"`
+	PurgeInterval      time.Duration    `yaml:"purge_interval"`
 	EnableHADedup      bool             `yaml:"enable_ha_dedup"`
 	MaxBodyBytes       int64            `yaml:"max_body_bytes"`
 	Checkpoint         CheckpointConfig `yaml:"checkpoint"`
@@ -55,9 +56,10 @@ func DefaultConfig() Config {
 		GRPCListen:         ":4317",
 		UIListen:           ":12355",
 		ActiveSeriesWindow: 20 * time.Minute,
-		EnableHADedup:      true,
-		MaxBodyBytes:       16 << 20, // 16 MiB
-		Facet:              FacetConfig{Enabled: false, Label: "namespace", TopN: 50, Deny: []string{"pod", "pod_name", "instance", "container_id"}},
+		// PurgeInterval 0 → derived from active_series_window in compileConfig.
+		EnableHADedup: true,
+		MaxBodyBytes:  16 << 20, // 16 MiB
+		Facet:         FacetConfig{Enabled: false, Label: "namespace", TopN: 50, Deny: []string{"pod", "pod_name", "instance", "container_id"}},
 		Buckets: []BucketConfig{
 			{Name: "node_infra", Matchers: []LabelMatcher{
 				{Label: "job", Regex: "^(node-exporter|node|nodelocaldns|cadvisor|node-exporter/.*)$"},
@@ -107,6 +109,7 @@ func compileConfig(cfg Config) (Config, error) {
 		maxBodyBytesCap       = 256 << 20 // 256 MiB
 		maxFacetTopN          = 1000
 		maxActiveSeriesWindow = 7 * 24 * time.Hour
+		maxPurgeInterval      = time.Minute
 	)
 
 	if cfg.Listen == "" {
@@ -129,6 +132,24 @@ func compileConfig(cfg Config) (Config, error) {
 	}
 	if cfg.ActiveSeriesWindow > maxActiveSeriesWindow {
 		return Config{}, fmt.Errorf("active_series_window %s exceeds max %s", cfg.ActiveSeriesWindow, maxActiveSeriesWindow)
+	}
+	if cfg.PurgeInterval < 0 {
+		return Config{}, fmt.Errorf("purge_interval must be >= 0, got %s", cfg.PurgeInterval)
+	}
+	if cfg.PurgeInterval == 0 {
+		// ~window/60, floored at 1ms and capped at 5s — keeps AS fresh without
+		// scanning on every ingest or Snapshot.
+		d := cfg.ActiveSeriesWindow / 60
+		if d < time.Millisecond {
+			d = time.Millisecond
+		}
+		if d > 5*time.Second {
+			d = 5 * time.Second
+		}
+		cfg.PurgeInterval = d
+	}
+	if cfg.PurgeInterval > maxPurgeInterval {
+		return Config{}, fmt.Errorf("purge_interval %s exceeds max %s", cfg.PurgeInterval, maxPurgeInterval)
 	}
 	if cfg.MaxBodyBytes < 0 {
 		return Config{}, fmt.Errorf("max_body_bytes must be >= 0, got %d", cfg.MaxBodyBytes)

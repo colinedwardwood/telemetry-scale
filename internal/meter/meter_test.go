@@ -1,6 +1,7 @@
 package meter
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -104,8 +105,8 @@ func TestHALeadersExpireWithWindow(t *testing.T) {
 	}
 	m.mu.Unlock()
 
-	time.Sleep(40 * time.Millisecond)
-	_ = m.Snapshot() // triggers purge
+	ageSeriesAndLeaders(t, m, time.Hour)
+	m.Purge()
 
 	m.mu.Lock()
 	n := len(m.haLeaders)
@@ -123,6 +124,111 @@ func TestHALeadersExpireWithWindow(t *testing.T) {
 	if report.Totals.Metrics.Samples < 1 {
 		t.Fatalf("expected samples after leader expiry, got %#v", report.Totals.Metrics)
 	}
+}
+
+func TestActiveSeriesPurge(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.ActiveSeriesWindow = 10 * time.Millisecond
+	m := mustNew(t, cfg)
+
+	m.ObserveMetrics([]SeriesPoint{{Labels: map[string]string{"__name__": "up", "job": "app"}, Samples: 1}})
+	if m.Snapshot().Totals.Metrics.ActiveSeries != 1 {
+		t.Fatal("expected 1 active series")
+	}
+	ageSeriesAndLeaders(t, m, time.Hour)
+	m.Purge()
+	if got := m.Snapshot().Totals.Metrics.ActiveSeries; got != 0 {
+		t.Fatalf("active series after idle purge = %d, want 0", got)
+	}
+}
+
+func TestActiveSeriesBucketFacetInvariant(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Facet.Enabled = true
+	cfg.Facet.Label = "namespace"
+	cfg.ActiveSeriesWindow = 10 * time.Millisecond
+	m := mustNew(t, cfg)
+
+	m.ObserveMetrics([]SeriesPoint{
+		{Labels: map[string]string{"__name__": "up", "job": "node-exporter", "namespace": "monitoring"}, Samples: 1},
+		{Labels: map[string]string{"__name__": "http_requests_total", "service.name": "checkout", "namespace": "shop"}, Samples: 1},
+		{Labels: map[string]string{"__name__": "custom"}, Samples: 1},
+	})
+	assertActiveSeriesInvariant(t, m)
+
+	ageSeriesAndLeaders(t, m, time.Hour)
+	m.Purge()
+	if got := m.Snapshot().Totals.Metrics.ActiveSeries; got != 0 {
+		t.Fatalf("after purge AS = %d, want 0", got)
+	}
+	assertActiveSeriesInvariant(t, m)
+}
+
+func assertActiveSeriesInvariant(t *testing.T, m *Meter) {
+	t.Helper()
+	report := m.Snapshot()
+	var bucketSum int64
+	for _, g := range report.BySource {
+		bucketSum += g.Metrics.ActiveSeries
+	}
+	if bucketSum != report.Totals.Metrics.ActiveSeries {
+		t.Fatalf("by_source AS sum %d != totals %d", bucketSum, report.Totals.Metrics.ActiveSeries)
+	}
+	if report.ByFacet != nil {
+		var facetSum int64
+		for _, g := range report.ByFacet {
+			facetSum += g.Metrics.ActiveSeries
+		}
+		if facetSum != report.Totals.Metrics.ActiveSeries {
+			t.Fatalf("by_facet AS sum %d != totals %d", facetSum, report.Totals.Metrics.ActiveSeries)
+		}
+	}
+}
+
+func ageSeriesAndLeaders(t *testing.T, m *Meter, age time.Duration) {
+	t.Helper()
+	past := time.Now().Add(-age)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for hash := range m.seriesLastSeen {
+		m.seriesLastSeen[hash] = past
+	}
+	for key, leader := range m.haLeaders {
+		leader.lastSeen = past
+		m.haLeaders[key] = leader
+	}
+}
+
+func TestPurgeIntervalDerivedFromWindow(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.ActiveSeriesWindow = 20 * time.Minute
+	cfg.PurgeInterval = 0
+	m := mustNew(t, cfg)
+	if m.cfg.PurgeInterval != 5*time.Second {
+		t.Fatalf("purge_interval = %s, want 5s cap", m.cfg.PurgeInterval)
+	}
+}
+
+func TestBackgroundPurgeExpiresWithoutIngest(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.ActiveSeriesWindow = time.Hour
+	cfg.PurgeInterval = 15 * time.Millisecond
+	m := mustNew(t, cfg)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go m.RunPurge(ctx)
+
+	m.ObserveMetrics([]SeriesPoint{{Labels: map[string]string{"__name__": "up", "job": "app"}, Samples: 1}})
+	ageSeriesAndLeaders(t, m, 2*time.Hour)
+
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		if m.Snapshot().Totals.Metrics.ActiveSeries == 0 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("background purge did not expire series; AS=%d", m.Snapshot().Totals.Metrics.ActiveSeries)
 }
 
 func TestLogsAndTracesSplitBySignal(t *testing.T) {
@@ -204,21 +310,6 @@ func TestFacetOverflowUsesOther(t *testing.T) {
 	}
 	if report.ByFacet["__other__"].Logs.Bytes != 20 {
 		t.Fatalf("__other__ bytes = %d, want 20", report.ByFacet["__other__"].Logs.Bytes)
-	}
-}
-
-func TestActiveSeriesPurge(t *testing.T) {
-	cfg := DefaultConfig()
-	cfg.ActiveSeriesWindow = 10 * time.Millisecond
-	m := mustNew(t, cfg)
-
-	m.ObserveMetrics([]SeriesPoint{{Labels: map[string]string{"__name__": "up", "job": "app"}, Samples: 1}})
-	if m.Snapshot().Totals.Metrics.ActiveSeries != 1 {
-		t.Fatal("expected 1 active series")
-	}
-	time.Sleep(25 * time.Millisecond)
-	if got := m.Snapshot().Totals.Metrics.ActiveSeries; got != 0 {
-		t.Fatalf("active series after idle = %d, want 0", got)
 	}
 }
 
@@ -347,6 +438,17 @@ func TestLoadConfigRejectsNegativeWindow(t *testing.T) {
 	}
 	if _, err := LoadConfig(path); err == nil {
 		t.Fatal("expected negative window error")
+	}
+}
+
+func TestLoadConfigRejectsHugePurgeInterval(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "purge.yaml")
+	if err := os.WriteFile(path, []byte("purge_interval: 2m\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadConfig(path); err == nil {
+		t.Fatal("expected purge_interval cap error")
 	}
 }
 

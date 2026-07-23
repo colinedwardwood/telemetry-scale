@@ -5,11 +5,11 @@ Use this when a customer wants quote inputs for a new instrumented system withou
 ## Checklist
 
 1. [ ] Start telemetry-scale (compose or binary)
-2. [ ] Point Alloy destinations at the receiver (`env.sizing` / Helm sizing values)
+2. [ ] Point existing Alloy write destinations at the receiver (URLs; clear auth)
 3. [ ] Confirm traffic: `GET /report` shows rising counters
 4. [ ] Capture long enough for the workload shape (hours → 24–48h preferred)
 5. [ ] Export report (`report` CLI or `curl /report`)
-6. [ ] Flip Alloy destinations to Grafana Cloud (`env.grafana-cloud` / Helm Cloud values)
+6. [ ] Flip Alloy destinations back to Grafana Cloud (URLs + auth)
 7. [ ] Confirm Cloud ingest; leave instrumentation and Alloy pipelines unchanged
 
 ## 1. Deploy the Receiver
@@ -36,22 +36,22 @@ docker run --rm -p 4318:4318 -p 4317:4317 -v "$(pwd)/config.example.yaml:/config
 
 ## 2. Point Alloy at the Receiver
 
-Keep the customer's Alloy pipelines and instrumentation unchanged. Only swap destination values.
+Keep the customer's Alloy pipelines and instrumentation unchanged. Only swap destination URLs (and auth).
 
-**Binary Alloy**
+Typical endpoints on the receiver:
 
-```sh
-set -a
-. examples/alloy/env.sizing
-set +a
-alloy run examples/alloy/sizing.alloy
-```
+| Signal | URL |
+|---|---|
+| Metrics | `http://<host>:4318/api/prom/push` |
+| Loki | `http://<host>:4318/loki/api/v1/push` |
+| OTLP HTTP | `http://<host>:4318/otlp` |
+| OTLP gRPC | `<host>:4317` |
 
-**Helm Alloy**
+telemetry-scale has no auth — clear credentials while pointing here.
 
-Apply `examples/alloy/helm-values-destinations.yaml` (or merge those `extraEnv` keys into the existing release).
+**Helm Alloy:** merge `examples/alloy/helm-values-destinations.yaml` (or equivalent keys) into the existing release. See `examples/alloy/README.md`.
 
-Details and env mapping: `examples/alloy/README.md`.
+**Other installs:** edit whatever already holds remote_write / Loki / OTLP exporter settings; do not replace the customer's Alloy config with a demo pipeline.
 
 ## 3. Capture
 
@@ -85,21 +85,7 @@ The report includes:
 
 Use the report for a rough estimate or pass it to Grafana staff for quoting.
 
-If the customer proceeds, change only Alloy destination values to Grafana Cloud:
-
-**Binary**
-
-```sh
-set -a
-. examples/alloy/env.grafana-cloud
-set +a
-# Add Cloud auth in Alloy (basic_auth / headers) using METRICS_* / LOKI_* / OTLP_* tokens.
-alloy run examples/alloy/sizing.alloy
-```
-
-**Helm**
-
-Swap to `examples/alloy/helm-values-grafana-cloud.yaml` (fill region, IDs, secret refs) and roll the Alloy pods.
+If the customer proceeds, change only Alloy destination values to Grafana Cloud (restore URLs and auth). Example Helm fragment: `examples/alloy/helm-values-grafana-cloud.yaml`.
 
 Instrumentation and Alloy scrape/receive pipelines should remain unchanged.
 

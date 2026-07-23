@@ -1,6 +1,7 @@
 # Alloy Helm: sizing destinations only.
-# Keep chart collection/config ConfigMaps stable; swap this fragment for go-live.
-# Empty auth env vars satisfy sizing.alloy basic_auth wiring (receiver has no auth).
+# Keep chart collection / Alloy config stable; swap this fragment for go-live.
+# Rename env keys to match the customer's existing Alloy values if needed.
+# Auth empty: telemetry-scale has no authentication.
 
 alloy:
   extraEnv:
@@ -24,10 +25,3 @@ alloy:
       value: ""
     - name: OTLP_TOKEN
       value: ""
-    - name: INSTANCE_LABEL
-      value: sizing-k8s
-    - name: LOG_PATH
-      value: /var/log/*.log
-
-# Mount examples/alloy/sizing.alloy (or your equivalent) as Alloy config.
-# Do not change scrape/receive blocks when flipping to Cloud — only these envs.

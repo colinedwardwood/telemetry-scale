@@ -3,9 +3,10 @@ services:
     build: .
     image: telemetry-scale:local
     ports:
-      - "${HTTP_PORT:-4318}:4318"
-      - "${GRPC_PORT:-4317}:4317"
-      - "${UI_PORT:-12355}:12355"
+      # Default bind is localhost. For LAN dual-ship set BIND_HOST=0.0.0.0 (or a VLAN IP).
+      - "${BIND_HOST:-127.0.0.1}:${HTTP_PORT:-4318}:4318"
+      - "${BIND_HOST:-127.0.0.1}:${GRPC_PORT:-4317}:4317"
+      - "${BIND_HOST:-127.0.0.1}:${UI_PORT:-12355}:12355"
     volumes:
       - ./config.example.yaml:/config.yaml:ro
     command: ["-config", "/config.yaml"]

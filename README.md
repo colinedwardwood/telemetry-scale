@@ -1,10 +1,10 @@
 # Telemetry Scale Receiver
 
-Telemetry Scale Receiver is a drop-in sizing destination for Grafana Alloy. It accepts Cloud-shaped telemetry write protocols, counts quote inputs, discards payloads, and reports how much telemetry a system generates before sending that telemetry to Grafana Cloud.
+Telemetry Scale Receiver is a drop-in sizing destination for Grafana Alloy. It accepts Cloud-shaped telemetry write protocols, counts inputs, discards payloads, and reports how much telemetry a system generates before sending that telemetry to Grafana Cloud.
 
-It does **not** compute a price or try to match an invoice. It produces the inputs a customer or Grafana team can use for quoting:
+It does **not** compute a price or try to match an invoice. It produces volume information only:
 
-- Metrics: active series, samples/s, DPM projection
+- Metrics: active series, samples/s, total DPM projection
 - Logs: bytes received, projected GB/month
 - Traces: bytes received, projected GB/month
 - OTLP: same measures by signal
@@ -28,10 +28,10 @@ Classic, native, and exponential histogram datapoints contribute their **bucket 
 
 **There is no authentication** on ingest (`/api/prom/push`, Loki, OTLP) or on `/report` and `/metrics`. BasicAuth credentials, if sent, are only used as a tenant *label* — the password is ignored and nothing is authorized.
 
-Treat this receiver as an **SE / customer-lab tool** on a trusted network:
+Treat this receiver as an **lab tool** on a trusted network:
 
 - Prefer binding to localhost or a private sizing VLAN; do not publish `4317`/`4318`/`12355` to the public internet
-- `docker compose` publishes those ports on the host by default — that is convenient for demos and dangerous on shared Wi-Fi or customer prod nets
+- `docker compose` defaults host bind to `127.0.0.1`; set `BIND_HOST` to a VLAN IP only when dual-shipping from another host
 - Authn/authz for ingest and report is intentionally out of scope for now; when you go live, flip Alloy destinations to Grafana Cloud (which does authenticate)
 
 ## Run
@@ -55,7 +55,7 @@ curl -s http://127.0.0.1:4318/report | head
 docker compose down
 ```
 
-If those ports are already in use, override host mappings: `HTTP_PORT=14318 GRPC_PORT=14317 UI_PORT=22355 docker compose up --build -d`.
+If those ports are already in use, override host mappings: `HTTP_PORT=14318 GRPC_PORT=14317 UI_PORT=22355 docker compose up --build -d`. For LAN dual-ship, also set `BIND_HOST` to the sizing VLAN IP (see `docs/homelab-dual-ship.md`).
 
 Multi-arch image build:
 
@@ -91,10 +91,7 @@ When ready to go live, keep the same instrumentation and Alloy pipelines, then c
 
 See:
 
-- `examples/alloy/README.md` — env map, binary vs Helm flip
-- `examples/alloy/sizing.alloy`
-- `examples/alloy/env.sizing`
-- `examples/alloy/env.grafana-cloud`
+- `examples/alloy/README.md` — destination flip (existing Alloy only)
 - `examples/alloy/helm-values-destinations.yaml`
 - `examples/alloy/helm-values-grafana-cloud.yaml`
 - `docs/runbook.md`

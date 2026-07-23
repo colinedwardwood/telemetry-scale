@@ -1,5 +1,6 @@
 # Alloy Helm: Grafana Cloud destinations (go-live flip of helm-values-destinations.yaml).
 # Replace placeholders; wire tokens via existing Secret / ExternalSecrets patterns.
+# Rename env keys to match the customer's existing Alloy values if needed.
 
 alloy:
   extraEnv:
@@ -32,7 +33,3 @@ alloy:
         secretKeyRef:
           name: grafana-cloud
           key: otlp-token
-    - name: INSTANCE_LABEL
-      value: prod
-    - name: LOG_PATH
-      value: /var/log/*.log

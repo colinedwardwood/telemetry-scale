@@ -19,3 +19,4 @@ vendor/
 /tmp/
 config.local.yaml
 telemetry-scale-report.json
+.cursor/
